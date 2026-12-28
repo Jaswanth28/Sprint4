@@ -1,0 +1,2516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Continuous Post-Discharge Care</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .fade-in { animation: fadeIn 0.2s ease-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+    pre.fhir-json { max-height: 260px; overflow: auto; }
+    @media print {
+      body * { visibility: hidden !important; }
+      #handoffPrintArea, #handoffPrintArea * { visibility: visible !important; }
+      #handoffPrintArea {
+        position: fixed !important; left: 0 !important; top: 0 !important;
+        width: 100% !important; background: #fff !important; padding: 20px !important;
+        box-shadow: none !important; border: none !important;
+      }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
+
+  <!-- Persistent Medical Prototype Disclaimer -->
+  <div class="bg-amber-50 border-b border-amber-200 text-amber-900 text-xs px-4 py-2 text-center no-print">
+    <strong>AI Prototype Disclaimer:</strong> Continuous Post-Discharge Care is a demonstration companion powered by Gemini — it does <strong>not</strong> replace professional medical advice or emergency services. For severe symptoms, call emergency services immediately.
+  </div>
+
+  <!-- Top Bar -->
+  <header id="topBar" class="hidden bg-white border-b border-slate-200 sticky top-0 z-30 no-print">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center font-bold shadow-sm shrink-0">PC</div>
+        <div class="min-w-0">
+          <div class="font-semibold text-slate-900 truncate leading-tight">Continuous Post-Discharge Care</div>
+          <div class="text-xs text-slate-500 truncate" id="navSubtitle">30-Day Closed-Loop Recovery</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="navHipaaBtn" onclick="openHipaaModal()" class="hidden text-xs font-semibold px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200 hover:bg-indigo-100 transition">
+          HIPAA &amp; Audit
+        </button>
+        <button id="navEmergencyBtn" onclick="openEmergencyModal()" class="hidden text-xs font-bold px-3 py-1.5 rounded-lg bg-rose-600 text-white hover:bg-rose-700 transition">
+          ER Card
+        </button>
+        <button id="navHandoffBtn" onclick="openHandoffModal('self')" class="hidden text-xs font-semibold px-3 py-1.5 rounded-lg bg-teal-50 text-teal-800 border border-teal-200 hover:bg-teal-100 transition">
+          Live Recovery Card
+        </button>
+        <span id="creditsBadge" class="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200"></span>
+        <button id="openByoBtn" onclick="openByoModal()" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 transition">
+          BYO Key
+        </button>
+        <div class="hidden md:flex flex-col items-end leading-tight">
+          <span id="navUserName" class="text-xs font-semibold text-slate-800"></span>
+          <span id="navUserRole" class="text-[11px] text-teal-700 font-medium"></span>
+        </div>
+        <button onclick="logout()" class="text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-800 transition">Logout</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="bannerContainer" class="max-w-7xl w-full mx-auto px-4 sm:px-6 mt-4 hidden no-print"></div>
+
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
+
+    <!-- Event Access Code Gate -->
+    <section id="gateView" class="hidden max-w-md mx-auto mt-12 bg-white rounded-2xl shadow-sm border border-slate-200 p-6 fade-in">
+      <div class="w-11 h-11 rounded-xl bg-teal-600 text-white flex items-center justify-center font-bold mb-4">PC</div>
+      <h1 class="text-xl font-bold text-slate-900">Event Access Required</h1>
+      <form onsubmit="submitGateCode(event)" class="mt-5 space-y-3">
+        <input id="gateCodeInput" type="password" required placeholder="Access code" class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm" />
+        <button type="submit" class="w-full py-2.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm">Unlock Prototype</button>
+      </form>
+      <p id="gateError" class="text-xs text-rose-600 mt-2 hidden"></p>
+    </section>
+
+    <!-- AUTH VIEW -->
+    <section id="authView" class="hidden max-w-5xl mx-auto fade-in">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start mt-2">
+        <div class="lg:col-span-5 space-y-5">
+          <div class="inline-flex items-center gap-2 text-xs font-semibold px-3 py-1 rounded-full bg-teal-50 text-teal-700 border border-teal-200">
+            SAFETY CHECK &rarr; CARE PLAN &rarr; REMINDERS &rarr; RECOVERY
+          </div>
+          <h1 class="text-3xl font-bold tracking-tight text-slate-900 leading-tight">Continuous Post-Discharge Care</h1>
+          <p class="text-sm text-slate-600 leading-relaxed">
+            Prevents 30-day readmissions by catching allergy &amp; medication conflicts at discharge, translating care plans into each patient's home language with <strong class="text-slate-800" id="modelLabel">gemini-3.5-flash-lite</strong>, reminding patients &amp; guardians, and keeping a 1-click Live Recovery Card ready for any clinic or ER.
+          </p>
+          <div class="grid grid-cols-2 gap-3 text-xs">
+            <div class="bg-white border border-slate-200 rounded-xl p-3">
+              <div class="font-semibold text-slate-800">01 · Safety Profile</div>
+              <div class="text-slate-500 mt-0.5">Allergies, home meds &amp; guardian</div>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-xl p-3">
+              <div class="font-semibold text-slate-800">02 · Draft &amp; Gate</div>
+              <div class="text-slate-500 mt-0.5">Conflict check + doctor sign-off</div>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-xl p-3">
+              <div class="font-semibold text-slate-800">03 · Follow-Up Loop</div>
+              <div class="text-slate-500 mt-0.5">Reminders + ack &rarr; revised plan</div>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-xl p-3">
+              <div class="font-semibold text-slate-800">04 · Safe Discharge</div>
+              <div class="text-slate-500 mt-0.5">48h ping-back + handoff card</div>
+            </div>
+          </div>
+
+          <div id="demoQuickPanel" class="hidden bg-white border border-teal-200 rounded-2xl p-4 shadow-sm">
+            <div class="flex items-center justify-between mb-2">
+              <h2 class="text-xs font-bold uppercase tracking-wide text-teal-800">Quick Demo Login</h2>
+              <span class="text-[11px] text-slate-500">Local Sandbox</span>
+            </div>
+            <p class="text-[11px] text-slate-500 mb-3">Password: <code class="bg-slate-100 px-1 rounded">DemoPass123!</code></p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button onclick="quickDemoLogin('dr.patel@metrohospital.demo')" class="text-left px-3 py-2 rounded-lg border border-slate-200 hover:border-teal-400 hover:bg-teal-50 transition">
+                <div class="text-xs font-semibold text-slate-800">Hospital Clinician</div>
+                <div class="text-[11px] text-slate-500">Dr. Priya Patel</div>
+              </button>
+              <button onclick="quickDemoLogin('admin@metrohospital.demo')" class="text-left px-3 py-2 rounded-lg border border-slate-200 hover:border-teal-400 hover:bg-teal-50 transition">
+                <div class="text-xs font-semibold text-slate-800">Hospital Admin</div>
+                <div class="text-[11px] text-slate-500">Metro Care Hospital</div>
+              </button>
+              <button onclick="quickDemoLogin('dr.sharma@clinic.demo')" class="text-left px-3 py-2 rounded-lg border border-slate-200 hover:border-teal-400 hover:bg-teal-50 transition">
+                <div class="text-xs font-semibold text-slate-800">Direct Clinician</div>
+                <div class="text-[11px] text-slate-500">Dr. Rohan Sharma</div>
+              </button>
+              <button onclick="quickDemoLogin('alex.patient@demo.local')" class="text-left px-3 py-2 rounded-lg border border-slate-200 hover:border-teal-400 hover:bg-teal-50 transition">
+                <div class="text-xs font-semibold text-slate-800">Patient · Alex</div>
+                <div class="text-[11px] text-slate-500">Allergy: Penicillin · Warfarin</div>
+              </button>
+            </div>
+            <div class="mt-3 pt-2.5 border-t border-teal-100 text-[11px] text-slate-600 flex items-center justify-between gap-2">
+              <span>Test activation code: <code class="bg-teal-50 text-teal-800 font-semibold px-1.5 py-0.5 rounded border border-teal-200">PAT-DEMO01</code></span>
+              <button type="button" onclick="prefillDemoInvite()" class="text-teal-700 font-semibold hover:underline shrink-0">Try Code</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-7 bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+          <div class="flex border-b border-slate-200 mb-5 text-xs sm:text-sm">
+            <button id="tabLoginBtn" onclick="switchAuthTab('login')" class="flex-1 pb-3 font-semibold border-b-2 border-teal-600 text-teal-700">Sign In</button>
+            <button id="tabActivateBtn" onclick="switchAuthTab('activate')" class="flex-1 pb-3 font-semibold border-b-2 border-transparent text-slate-500">Patient Activation</button>
+            <button id="tabRegisterBtn" onclick="switchAuthTab('register')" class="flex-1 pb-3 font-semibold border-b-2 border-transparent text-slate-500">Clinician / Hospital</button>
+          </div>
+
+          <form id="loginForm" onsubmit="submitLogin(event)" class="space-y-4">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Email</label>
+              <input id="loginEmail" type="email" required placeholder="you@example.com" class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+              <input id="loginPassword" type="password" required placeholder="••••••••" class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm" />
+            </div>
+            <p id="loginError" class="text-xs text-rose-600 hidden"></p>
+            <button type="submit" class="w-full py-2.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm">Sign In</button>
+          </form>
+
+          <div id="activateFormWrap" class="hidden space-y-4">
+            <div class="p-3 rounded-xl bg-teal-50 border border-teal-200 text-xs text-teal-900">
+              Enter the one-time <strong>Initial Code</strong> issued by your doctor or hospital to set your login email &amp; password.
+            </div>
+            <form onsubmit="lookupInviteCode(event)" class="flex gap-2">
+              <input id="actCodeInput" type="text" required placeholder="PAT-XXXXXX" class="flex-1 px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm uppercase font-mono" />
+              <button type="submit" class="px-4 py-2.5 rounded-lg bg-slate-900 text-white text-xs font-semibold shrink-0">Verify Code</button>
+            </form>
+            <p id="actLookupError" class="text-xs text-rose-600 hidden"></p>
+            <form id="activateAccountForm" onsubmit="submitPatientActivation(event)" class="hidden space-y-3 pt-3 border-t border-slate-200">
+              <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
+                <div class="font-semibold">Code verified!</div>
+                <div id="actCareTeamSummary" class="mt-0.5"></div>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+                  <input id="actFullName" type="text" required class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Your Email</label>
+                  <input id="actEmail" type="email" required placeholder="patient@example.com" class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm" />
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Set Password (min 6 chars)</label>
+                <input id="actPassword" type="password" minlength="6" required class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm" />
+              </div>
+              <p id="actSubmitError" class="text-xs text-rose-600 hidden"></p>
+              <button type="submit" class="w-full py-2.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm">Create Patient Login &amp; Enter</button>
+            </form>
+          </div>
+
+          <form id="registerForm" onsubmit="submitRegister(event)" class="space-y-4 hidden">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label class="cursor-pointer border border-slate-200 rounded-xl p-2.5 flex items-start gap-2 has-[:checked]:border-teal-600 has-[:checked]:bg-teal-50">
+                <input type="radio" name="regRole" value="direct_clinician" checked onchange="updateRegisterRoleFields()" class="mt-0.5 accent-teal-600" />
+                <div class="text-xs"><div class="font-semibold text-slate-800">Direct Clinician</div><div class="text-slate-500">Solo practice</div></div>
+              </label>
+              <label class="cursor-pointer border border-slate-200 rounded-xl p-2.5 flex items-start gap-2 has-[:checked]:border-teal-600 has-[:checked]:bg-teal-50">
+                <input type="radio" name="regRole" value="hospital_admin" onchange="updateRegisterRoleFields()" class="mt-0.5 accent-teal-600" />
+                <div class="text-xs"><div class="font-semibold text-slate-800">Hospital Admin</div><div class="text-slate-500">Multi-clinician org</div></div>
+              </label>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+                <input id="regName" type="text" required placeholder="Dr. Jane Doe" class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Email</label>
+                <input id="regEmail" type="email" required placeholder="doctor@clinic.org" class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Password (min 6 chars)</label>
+              <input id="regPassword" type="password" minlength="6" required class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm" />
+            </div>
+            <div id="regHospitalField" class="hidden">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Hospital / Organization Name</label>
+              <input id="regHospitalName" type="text" placeholder="City General Hospital" class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm" />
+            </div>
+            <p id="registerError" class="text-xs text-rose-600 hidden"></p>
+            <button type="submit" class="w-full py-2.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm">Create Provider Account</button>
+          </form>
+
+          <div class="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+            <span id="authProviderBadge">Auth: Loading…</span>
+            <span id="byoBackendBadge">BYO Secrets: Loading…</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PATIENT COMPANION VIEW (Streamlined Guided Workspace) -->
+    <section id="patientView" class="hidden space-y-6 fade-in">
+      <!-- Safety Profile & Guardian Strip -->
+      <div class="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div class="space-y-1.5 min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-bold uppercase tracking-wide text-teal-700">Your Safety Profile</span>
+            <span id="patEpisodeBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full"></span>
+            <span id="patConfirmedTag" class="hidden text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Confirmed by you</span>
+          </div>
+          <div id="patientSafetySummary" class="flex flex-wrap gap-1.5 text-xs"></div>
+          <div id="patientCareTeamText" class="text-xs text-slate-500"></div>
+        </div>
+        <div class="flex flex-wrap gap-2 shrink-0">
+          <button onclick="openSafetyProfileModal('patient')" class="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800">
+            Confirm / Edit Allergies &amp; Guardian
+          </button>
+          <button onclick="openEmergencyModal()" class="px-3 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">
+            Show to ER / Paramedic
+          </button>
+          <button onclick="openHandoffModal('self')" class="px-3 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold">
+            Live Recovery Card
+          </button>
+        </div>
+      </div>
+
+      <!-- Hourly Live Status Watch Card (auto-shown while an alert is OPEN awaiting doctor ack) -->
+      <div id="hourlyWatchCard" class="hidden bg-amber-50 border-2 border-amber-300 rounded-2xl p-5 sm:p-6 space-y-4 shadow-sm">
+        <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide px-2.5 py-0.5 rounded-full bg-amber-200 text-amber-950 border border-amber-300">
+                <span class="w-2 h-2 rounded-full bg-rose-600 animate-pulse"></span>
+                Hourly Live Status Watch Active
+              </span>
+              <span id="watchRiskBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-full"></span>
+              <span id="watchDayLabel" class="text-xs font-medium text-amber-900"></span>
+            </div>
+            <h2 class="text-lg font-bold text-slate-900">Awaiting Doctor Response — Immediate Stabilization Guidance</h2>
+            <p class="text-xs text-amber-900">Share a quick hour-by-hour update so your care team tracks your live trend. This watch ends automatically once your doctor acknowledges and responds.</p>
+          </div>
+          <div class="shrink-0 text-left sm:text-right bg-white border border-amber-200 rounded-xl px-3.5 py-2">
+            <div class="text-[10px] font-bold uppercase text-slate-500">Next Hourly Check-In</div>
+            <div id="watchCountdown" class="font-mono text-base font-bold text-amber-900">Calculating…</div>
+            <div class="text-[10px] text-slate-500">You can send early anytime</div>
+          </div>
+        </div>
+
+        <div id="watchEmergencyBanner" class="hidden p-3.5 rounded-xl bg-rose-600 text-white text-xs sm:text-sm font-semibold flex items-start gap-2">
+          <span class="text-base leading-none">!</span>
+          <div><strong>Emergency Warning:</strong> Your latest update shows worsening or severe symptoms. Please seek immediate emergency medical care or call emergency services now — do not wait for a response here.</div>
+        </div>
+
+        <div id="watchReassuranceBox" class="hidden p-3.5 rounded-xl bg-white border border-amber-200 text-sm text-slate-800"></div>
+
+        <div class="bg-white border border-amber-200 rounded-xl p-4 space-y-2">
+          <div class="text-xs font-bold uppercase tracking-wide text-teal-800">Immediate Stabilization Steps (Non-Prescribing)</div>
+          <ul id="watchStabilizationSteps" class="list-disc list-inside text-xs sm:text-sm text-slate-800 space-y-1"></ul>
+        </div>
+
+        <form onsubmit="submitHourlyUpdate(event)" class="bg-white border border-amber-200 rounded-xl p-4 space-y-3">
+          <div>
+            <div class="text-[11px] font-bold uppercase tracking-wide text-amber-800">Live Status Check Question</div>
+            <p id="watchQuestionText" class="text-sm font-semibold text-slate-900 mt-0.5"></p>
+          </div>
+          <div class="space-y-1.5">
+            <div class="text-xs font-semibold text-slate-700">Compared to last hour, how are you feeling?</div>
+            <div class="grid grid-cols-3 gap-2">
+              <button type="button" data-trend="BETTER" onclick="selectWatchTrend('BETTER')" class="watch-trend-btn py-2 px-3 rounded-lg border text-xs font-bold transition">Better</button>
+              <button type="button" data-trend="SAME" onclick="selectWatchTrend('SAME')" class="watch-trend-btn py-2 px-3 rounded-lg border text-xs font-bold transition">Same</button>
+              <button type="button" data-trend="WORSE" onclick="selectWatchTrend('WORSE')" class="watch-trend-btn py-2 px-3 rounded-lg border text-xs font-bold transition">Worse</button>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Temperature (optional)</label>
+              <input id="watchTemp" type="text" maxlength="32" placeholder="e.g. 99.2 F / 37.3 C" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Pain Level 0–10 (optional)</label>
+              <input id="watchPain" type="number" min="0" max="10" placeholder="0 to 10" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs" />
+            </div>
+          </div>
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="block text-xs font-semibold text-slate-700">Brief Status Update *</label>
+              <button type="button" data-mic-target="watchNote" onclick="startDictation('watchNote', this)" class="mic-btn hidden text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200">Speak</button>
+            </div>
+            <textarea id="watchNote" rows="2" required minlength="2" maxlength="600" placeholder="e.g. Swelling looks about the same, no fever or trouble breathing." class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"></textarea>
+          </div>
+          <div class="flex justify-end">
+            <button id="watchSubmitBtn" type="submit" class="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">
+              Send Hourly Status Update
+            </button>
+          </div>
+        </form>
+
+        <div id="watchHistoryWrap" class="hidden space-y-2">
+          <div class="text-xs font-bold uppercase tracking-wide text-amber-900">Hourly Status Log</div>
+          <div id="watchHistoryList" class="space-y-2"></div>
+        </div>
+      </div>
+
+      <!-- Stabilized Watch Paused Banner (Doctor Follow-Up Still Pending) -->
+      <div id="stabilizedFollowupBanner" class="hidden bg-teal-50 border-2 border-teal-300 rounded-2xl p-5 space-y-1.5 fade-in">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-[11px] font-bold uppercase tracking-wide px-2.5 py-0.5 rounded-full bg-teal-200 text-teal-950">Hourly Checks Paused</span>
+          <span class="text-xs font-semibold text-teal-800">Doctor Follow-Up Still Pending</span>
+        </div>
+        <h3 class="text-base font-bold text-slate-900">Glad you are feeling better — hourly check-ins have stopped</h3>
+        <p id="stabilizedFollowupText" class="text-xs sm:text-sm text-slate-700">Your doctor still has your alert in their follow-up queue and will reach out to review and close the loop. If symptoms worsen again, submit a new Daily Pulse Check right away.</p>
+      </div>
+
+      <!-- Discharged + 48h Ping-Back Card -->
+      <div id="patientDischargedCard" class="hidden bg-emerald-50 border border-emerald-200 rounded-2xl p-6 space-y-4">
+        <div>
+          <div class="text-xs font-bold uppercase tracking-wide text-emerald-800">Recovery Monitoring Completed</div>
+          <h2 class="text-xl font-bold text-slate-900 mt-0.5">You Have Been Discharged from Active Monitoring</h2>
+          <p id="dischargedNoteText" class="text-sm text-slate-700 mt-1"></p>
+          <p id="pingWindowLabel" class="text-xs font-semibold text-emerald-900 mt-2"></p>
+        </div>
+        <form id="patientPingForm" onsubmit="submitPatientPingBack(event)" class="space-y-2.5 bg-white p-4 rounded-xl border border-emerald-200">
+          <label class="block text-xs font-semibold text-slate-800">New symptom or question within your 2-day safety window?</label>
+          <textarea id="pingBackMessage" rows="2" required minlength="5" maxlength="800" placeholder="Describe what changed so your doctor receives an immediate alert (0 AI credits)..." class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"></textarea>
+          <div class="flex justify-end">
+            <button type="submit" class="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold">Ping Care Team Now</button>
+          </div>
+        </form>
+        <div id="pingWindowClosedNote" class="hidden text-xs text-slate-700 bg-white border border-slate-200 rounded-xl p-3">
+          Your 2-day post-discharge ping-back window has closed. Please contact your clinic directly or call emergency services if urgent.
+        </div>
+      </div>
+
+      <!-- Waiting Card -->
+      <div id="waitingCarePlanCard" class="hidden bg-white border border-slate-200 rounded-2xl p-8 text-center">
+        <div class="w-12 h-12 rounded-2xl bg-teal-50 text-teal-700 border border-teal-200 flex items-center justify-center font-bold mx-auto mb-3">Rx</div>
+        <h2 class="text-lg font-bold text-slate-900">Your Care Plan Is Being Reviewed</h2>
+        <p class="text-sm text-slate-600 mt-1 max-w-md mx-auto">
+          Your care team is cross-checking your allergies &amp; home medications before publishing your 30-day care plan. Please double-check your Safety Profile above in the meantime.
+        </p>
+      </div>
+
+      <!-- Day-1 Prescription Pickup Check -->
+      <div id="medPickupCard" class="hidden bg-indigo-50 border border-indigo-200 rounded-2xl p-5 space-y-3">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div class="text-xs font-bold uppercase tracking-wide text-indigo-800">Day-1 Pharmacy Pickup Check</div>
+            <div class="text-sm font-bold text-slate-900 mt-0.5">Did you pick up all of your prescribed discharge medicines?</div>
+          </div>
+          <div class="flex flex-wrap gap-2 shrink-0">
+            <button type="button" onclick="submitMedPickupOk()" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Got All Meds &#10003;</button>
+            <button type="button" onclick="document.getElementById('medPickupIssueForm').classList.toggle('hidden')" class="px-3.5 py-2 rounded-lg bg-white border border-rose-300 text-rose-700 hover:bg-rose-50 text-xs font-bold">Report Missing / Cost Issue</button>
+          </div>
+        </div>
+        <form id="medPickupIssueForm" onsubmit="submitMedPickupIssue(event)" class="hidden bg-white p-3.5 rounded-xl border border-indigo-200 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+          <select id="pickupIssueType" class="px-2.5 py-2 rounded-lg border border-slate-300 bg-white">
+            <option value="Out of stock">Out of stock</option>
+            <option value="Too expensive">Too expensive</option>
+            <option value="Pharmacy confusion">Pharmacy confusion</option>
+            <option value="Could not travel">Could not travel</option>
+          </select>
+          <input id="pickupMissingMeds" type="text" placeholder="Which medicine(s)?" class="px-2.5 py-2 rounded-lg border border-slate-300" />
+          <input id="pickupNote" type="text" placeholder="Extra note (optional)" class="px-2.5 py-2 rounded-lg border border-slate-300" />
+          <div class="sm:col-span-3 flex justify-end">
+            <button type="submit" class="px-4 py-1.5 rounded-lg bg-rose-600 text-white font-semibold">Alert My Care Team (0 Credits)</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Active Care Plan + Follow-Up -->
+      <div id="carePlanSection" class="hidden space-y-6">
+        <div class="bg-white border border-slate-200 rounded-2xl p-6">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-bold uppercase tracking-wide text-teal-700">Doctor-Approved Care Plan</span>
+              <span id="planVersionBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200"></span>
+              <span id="planLanguageBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200"></span>
+              <span id="planTeachBackBadge" class="hidden text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200"></span>
+            </div>
+            <button id="voiceReadPlanBtn" type="button" onclick="toggleReadCarePlan()" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-800">
+              Listen to Care Plan
+            </button>
+          </div>
+          <h2 id="planDiagnosis" class="text-xl font-bold text-slate-900 mt-1"></h2>
+          <p id="planSummary" class="text-sm text-slate-600 mt-1 leading-relaxed"></p>
+          <p id="planApprovedMeta" class="text-[11px] text-slate-500 mt-1"></p>
+
+          <div id="stopHoldMedsBanner" class="hidden mt-4 p-4 rounded-xl bg-rose-600 text-white space-y-1.5">
+            <div class="text-xs font-bold uppercase tracking-wide">STOP / HOLD These Medications</div>
+            <div id="stopHoldMedsList" class="text-xs sm:text-sm space-y-1"></div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-5 mt-5">
+            <div>
+              <h3 class="text-xs font-bold uppercase tracking-wide text-slate-500 mb-2">Medications &amp; Reconciliation</h3>
+              <div id="planMeds" class="space-y-2"></div>
+            </div>
+            <div class="space-y-4">
+              <div>
+                <h3 class="text-xs font-bold uppercase tracking-wide text-slate-500 mb-2">Daily Care Steps</h3>
+                <ul id="planCareSteps" class="list-disc list-inside text-sm text-slate-700 space-y-1"></ul>
+              </div>
+              <div>
+                <h3 class="text-xs font-bold uppercase tracking-wide text-slate-500 mb-2">Diet &amp; Activity</h3>
+                <ul id="planDietActivity" class="list-disc list-inside text-sm text-slate-700 space-y-1"></ul>
+              </div>
+              <div id="avoidOtcBox" class="hidden p-3.5 rounded-xl bg-amber-50 border border-amber-300">
+                <h3 class="text-xs font-bold uppercase tracking-wide text-amber-900 mb-1">Never Mix With (OTC &amp; Food Warnings)</h3>
+                <ul id="planAvoidOtc" class="list-disc list-inside text-xs text-amber-950 space-y-0.5"></ul>
+              </div>
+            </div>
+          </div>
+          <div class="mt-5 p-4 rounded-xl bg-rose-50 border border-rose-200">
+            <h3 class="text-xs font-bold uppercase tracking-wide text-rose-800 mb-1.5">Red-Flag Warning Signs</h3>
+            <ul id="planRedFlags" class="list-disc list-inside text-sm text-rose-900 space-y-1"></ul>
+            <p id="planFollowUp" class="text-xs text-slate-700 mt-3 pt-2 border-t border-rose-200"></p>
+          </div>
+
+          <!-- Pending Labs & Follow-Up Tests -->
+          <div id="patientLabsWrap" class="hidden mt-4 p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+            <h3 class="text-xs font-bold uppercase tracking-wide text-slate-700">Pending Labs &amp; Required Follow-Up Tests</h3>
+            <div id="patientLabsList" class="space-y-2 text-xs"></div>
+          </div>
+
+          <!-- 3-Question Discharge Teach-Back Check -->
+          <div id="teachBackWrap" class="hidden mt-4 p-4 rounded-xl bg-teal-50/70 border border-teal-200 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h3 class="text-xs font-bold uppercase tracking-wide text-teal-800">Quick Comprehension Check (Teach-Back)</h3>
+                <p class="text-[11px] text-teal-900/80">Tap the best answer to confirm your recovery plan feels clear.</p>
+              </div>
+              <span id="teachBackScoreText" class="text-xs font-bold text-teal-800"></span>
+            </div>
+            <div id="teachBackQuestionsList" class="space-y-3"></div>
+            <div class="flex justify-end">
+              <button id="teachBackSubmitBtn" type="button" onclick="submitTeachBackQuiz()" class="px-4 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold">Confirm Understanding</button>
+            </div>
+          </div>
+
+          <details id="patientHistoryDetails" class="hidden mt-4 pt-3 border-t border-slate-100 text-xs">
+            <summary class="cursor-pointer font-semibold text-slate-600">Previous Care Plans (Read-Only History)</summary>
+            <div id="patientHistoryList" class="mt-2 space-y-2"></div>
+          </details>
+        </div>
+
+        <!-- Monitoring-only interactive timeline & pulse check -->
+        <div id="activeMonitoringArea" class="space-y-6">
+          <div class="bg-white border border-slate-200 rounded-2xl p-6">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+              <h2 class="text-base font-bold text-slate-900">30-Day Follow-Up Timeline (Select Day)</h2>
+              <span class="text-xs text-slate-500">Demo Time-Travel Enabled</span>
+            </div>
+            <div id="timelineGrid" class="grid grid-cols-1 sm:grid-cols-5 gap-3"></div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div class="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span class="text-xs font-bold uppercase tracking-wide text-teal-700">Daily Follow-Up Check-In</span>
+                  <h2 class="text-lg font-bold text-slate-900 mt-0.5">Pulse Check for <span id="selectedDayLabel" class="text-teal-700">Day 1</span></h2>
+                </div>
+                <button id="quickOkBtn" type="button" onclick="submitQuickOkCheckin()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm">
+                  All Good Today (0 Credits)
+                </button>
+              </div>
+              <form onsubmit="submitPatientCheckin(event)" class="mt-4 space-y-4">
+                <div>
+                  <div class="text-xs font-semibold text-slate-700 mb-2">Medication Adherence Today</div>
+                  <div id="checkinMedsList" class="space-y-2"></div>
+                </div>
+                <div>
+                  <div class="flex items-center justify-between mb-1">
+                    <label class="block text-xs font-semibold text-slate-700">Symptoms or How You're Feeling</label>
+                    <button type="button" data-mic-target="checkinSymptoms" onclick="startDictation('checkinSymptoms', this)" class="mic-btn hidden text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200">Speak</button>
+                  </div>
+                  <textarea id="checkinSymptoms" rows="3" maxlength="1000" placeholder="Example: Developed mild itchy rash on arms after morning dose." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"></textarea>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Optional Photo (max 2 MB, auto-resized to 512px)</label>
+                  <input id="checkinPhoto" type="file" accept="image/jpeg,image/png,image/webp" onchange="previewPhoto(event)" class="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-teal-50 file:text-teal-700" />
+                  <img id="photoPreview" class="hidden mt-2 max-h-32 rounded-lg border border-slate-200 object-cover" alt="Symptom preview" />
+                </div>
+                <button id="checkinBtn" type="submit" class="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold">
+                  Submit Follow-Up &amp; Run Safety Triage
+                </button>
+              </form>
+            </div>
+
+            <div class="lg:col-span-5 space-y-5">
+              <div id="latestTriageCard" class="hidden bg-white border border-slate-200 rounded-2xl p-5">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-xs font-bold uppercase text-slate-500">Latest Risk Triage</span>
+                  <div class="flex items-center gap-1.5">
+                    <span id="triageSeverityBadge" class="hidden text-[10px] font-bold px-2 py-0.5 rounded-full border"></span>
+                    <span id="triageRiskBadge" class="text-xs font-bold px-2.5 py-0.5 rounded-full"></span>
+                  </div>
+                </div>
+                <p id="triagePatientMsg" class="text-sm text-slate-800"></p>
+                <ul id="triageActions" class="list-disc list-inside text-xs text-slate-700 mt-2 space-y-1"></ul>
+                <div id="triageStabilizationWrap" class="hidden mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200">
+                  <div class="text-[11px] font-bold uppercase text-amber-900 mb-1">Immediate Stabilization Steps</div>
+                  <ul id="triageStabilizationList" class="list-disc list-inside text-xs text-amber-950 space-y-0.5"></ul>
+                </div>
+                <div id="triageSignals" class="flex flex-wrap gap-1.5 mt-3"></div>
+                <p id="triageEscalationNote" class="hidden text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2 mt-3"></p>
+              </div>
+              <div class="bg-white border border-slate-200 rounded-2xl p-5">
+                <div class="flex items-center justify-between gap-2 mb-2">
+                  <h3 class="text-xs font-bold uppercase text-slate-500">Follow-Up Reminders (Patient &amp; Guardian)</h3>
+                  <a href="/api/patient/reminders.ics" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-teal-50 text-teal-800 border border-teal-200 hover:bg-teal-100 shrink-0">Calendar (.ics)</a>
+                </div>
+                <div id="patientRemindersList" class="space-y-1.5 text-xs text-slate-600"></div>
+              </div>
+              <div class="bg-white border border-slate-200 rounded-2xl p-5">
+                <h3 class="text-xs font-bold uppercase text-slate-500 mb-2">Care Team Updates</h3>
+                <div id="patientAlertsList" class="space-y-2 text-xs text-slate-600">No escalations yet.</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- AI Safety & Q&A Studio -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- Multimodal Pill Bottle / OTC Safety Checker -->
+            <div class="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
+              <div>
+                <span class="text-xs font-bold uppercase tracking-wide text-teal-700">Gemini Vision Safety Check</span>
+                <h3 class="text-base font-bold text-slate-900 mt-0.5">Scan Pill Bottle / Is This Safe for Me?</h3>
+                <p class="text-xs text-slate-500">Snap a photo or type a brand/OTC medicine to check against your allergies, approved plan &amp; chronic conditions.</p>
+              </div>
+              <form onsubmit="submitMedSafetyCheck(event)" class="space-y-3 text-xs">
+                <input id="medCheckPhoto" type="file" accept="image/jpeg,image/png,image/webp" class="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-teal-50 file:text-teal-700" />
+                <input id="medCheckQuery" type="text" maxlength="300" placeholder="e.g. Combiflam, Ibuprofen 400mg, Augmentin, Ecosprin..." class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+                <label class="flex items-center gap-2 text-slate-700 cursor-pointer">
+                  <input id="medCheckTook" type="checkbox" class="accent-rose-600" />
+                  <span>I already took this medication</span>
+                </label>
+                <button id="medCheckBtn" type="submit" class="w-full py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs">Check Safety With Gemini (1 Credit)</button>
+              </form>
+              <div id="medCheckResultBox" class="hidden"></div>
+              <div id="medCheckHistoryWrap" class="hidden space-y-1.5 pt-2 border-t border-slate-100">
+                <div class="text-[11px] font-bold uppercase text-slate-500">Recent Checks</div>
+                <div id="medCheckHistoryList" class="space-y-1.5 text-xs"></div>
+              </div>
+            </div>
+
+            <!-- Grounded Recovery Chat Agent -->
+            <div class="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col gap-3">
+              <div>
+                <span class="text-xs font-bold uppercase tracking-wide text-teal-700">Grounded Chat Agent · Red-Flag Tripwire</span>
+                <h3 class="text-base font-bold text-slate-900 mt-0.5">Ask About My Recovery</h3>
+                <p class="text-xs text-slate-500">Answers strictly from your approved Care Plan. Hidden red flags automatically alert your doctor &amp; start Hourly Watch.</p>
+              </div>
+              <div id="chatMessagesBox" class="flex-1 min-h-[200px] max-h-72 overflow-y-auto bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5 text-xs">
+                <div class="text-slate-500 text-center py-6">Ask anything about your care plan, diet, showering, or medications.</div>
+              </div>
+              <form onsubmit="submitRecoveryChat(event)" class="flex gap-2">
+                <input id="chatInput" type="text" required minlength="2" maxlength="800" placeholder="Ask a recovery question..." class="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+                <button type="button" data-mic-target="chatInput" onclick="startDictation('chatInput', this)" class="mic-btn hidden px-2.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold">Mic</button>
+                <button id="chatSendBtn" type="submit" class="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shrink-0">Send</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CLINICIAN & HOSPITAL DASHBOARD (Streamlined: Alert Queue + Patient Roster) -->
+    <section id="clinicianView" class="hidden space-y-6 fade-in">
+      <div class="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div id="clinicianRoleLabel" class="text-xs font-bold uppercase tracking-wide text-teal-700">Clinician Dashboard</div>
+          <h2 id="clinicianHeaderTitle" class="text-xl font-bold text-slate-900 mt-0.5"></h2>
+          <p id="clinicianHeaderSub" class="text-xs text-slate-500 mt-0.5"></p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <div id="hospitalBadgePill" class="hidden px-3 py-1.5 rounded-lg bg-teal-50 border border-teal-200 text-xs font-semibold text-teal-800"></div>
+          <button onclick="openAddPatientModal()" class="px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold">+ Add Patient</button>
+          <button onclick="refreshRoleDashboard()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700">Refresh</button>
+        </div>
+      </div>
+
+      <!-- Newly Created Invite Code Banner -->
+      <div id="newInviteBanner" class="hidden p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <img id="newInviteQrImg" class="w-20 h-20 rounded-lg bg-white border border-emerald-200 p-1 shrink-0" alt="Invite QR code" />
+          <div class="text-xs text-emerald-900">
+            <div class="font-bold text-sm" id="newInviteTitle">Patient added!</div>
+            <div class="mt-0.5">Scan QR or share this one-time Initial Activation Code with the patient:</div>
+            <div class="mt-1.5 flex flex-wrap items-center gap-2">
+              <code id="newInviteCodeText" class="px-2.5 py-1 rounded-lg bg-white border border-emerald-300 font-mono text-sm font-bold text-emerald-800"></code>
+              <button type="button" onclick="copyText(document.getElementById('newInviteCodeText').textContent)" class="px-2.5 py-1 rounded-lg bg-emerald-700 text-white text-xs font-semibold">Copy Code</button>
+              <button type="button" onclick="copyInviteLink(document.getElementById('newInviteCodeText').textContent)" class="px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-emerald-900 text-xs font-semibold">Copy Link</button>
+              <button type="button" onclick="copyWhatsAppInvite(document.getElementById('newInviteCodeText').textContent)" class="px-2.5 py-1 rounded-lg bg-teal-700 text-white text-xs font-semibold">Copy WhatsApp / SMS</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- HOSPITAL ADMIN ONLY -->
+      <div id="hospitalAdminSection" class="hidden space-y-5">
+        <div id="hospitalStatsGrid" class="grid grid-cols-2 lg:grid-cols-4 gap-4"></div>
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-6 bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+            <h3 class="text-sm font-bold text-slate-900">Hospital Clinicians</h3>
+            <form onsubmit="createHospitalClinician(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+              <input id="newDocName" type="text" required placeholder="Dr. Full Name" class="px-2.5 py-1.5 rounded border border-slate-300 text-xs bg-white" />
+              <input id="newDocEmail" type="email" required placeholder="doctor@hospital.org" class="px-2.5 py-1.5 rounded border border-slate-300 text-xs bg-white" />
+              <input id="newDocPassword" type="password" minlength="6" required placeholder="Temp password (6+)" class="px-2.5 py-1.5 rounded border border-slate-300 text-xs bg-white" />
+              <button type="submit" class="px-2.5 py-1.5 rounded bg-teal-600 text-white text-xs font-semibold">+ Add Clinician</button>
+            </form>
+            <div id="hospitalCliniciansList" class="space-y-2"></div>
+          </div>
+          <div class="lg:col-span-6 bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+            <h3 class="text-sm font-bold text-slate-900">Patient Assignment &amp; Load Balancing</h3>
+            <div id="hospitalPatientsTable" class="space-y-2"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SECTION 1: Prioritized Risk Alert Queue -->
+      <div class="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 class="text-base font-bold text-slate-900">Prioritized Risk Alert Queue</h3>
+            <p class="text-xs text-slate-500">Acknowledging an alert can automatically draft an updated Care Plan for your review.</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <select id="alertRiskFilter" onchange="loadClinicianAlerts()" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs bg-white">
+              <option value="">All Risk Levels</option>
+              <option value="HIGH">HIGH Risk</option>
+              <option value="MODERATE">MODERATE Risk</option>
+            </select>
+            <select id="alertClinicianFilter" onchange="loadClinicianAlerts()" class="hidden px-3 py-1.5 rounded-lg border border-slate-300 text-xs bg-white">
+              <option value="">All Clinicians</option>
+            </select>
+          </div>
+        </div>
+        <div id="clinicianAlertsList" class="space-y-3"></div>
+      </div>
+
+      <!-- SECTION 2: Patient Roster -->
+      <div class="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 class="text-base font-bold text-slate-900">Patient Roster</h3>
+            <p class="text-xs text-slate-500">Manage allergies/home meds, draft &amp; approve care plans, send patient/guardian reminders, or discharge.</p>
+          </div>
+          <button onclick="openAddPatientModal()" class="px-3 py-1.5 rounded-lg border border-teal-200 bg-teal-50 text-teal-800 hover:bg-teal-100 text-xs font-semibold shrink-0">+ Add Patient</button>
+        </div>
+        <div id="rosterFilterPills" class="flex flex-wrap gap-1.5 text-xs"></div>
+        <div id="clinicianPatientsList" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ADD PATIENT & SAFETY PROFILE MODAL -->
+  <div id="addPatientModal" class="hidden fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto shadow-xl border border-slate-200 p-6 space-y-4 fade-in">
+      <div class="flex items-start justify-between">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900">Add Discharged Patient &amp; Safety Profile</h2>
+          <p class="text-xs text-slate-500">Document allergies, home meds, and guardian so Gemini catches conflicts from Day 1.</p>
+        </div>
+        <button onclick="closeAddPatientModal()" class="text-slate-400 hover:text-slate-700 text-xl leading-none">&times;</button>
+      </div>
+      <form onsubmit="submitAddPatientModal(event)" class="space-y-3 text-xs">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="sm:col-span-2">
+            <label class="block font-semibold text-slate-700 mb-1">Patient Full Name *</label>
+            <input id="apName" type="text" required minlength="2" placeholder="e.g. Ravi Kumar" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Home Language</label>
+            <select id="apLanguage" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
+              <option value="English">English</option><option value="Hindi">Hindi</option>
+              <option value="Telugu">Telugu</option><option value="Tamil">Tamil</option><option value="Spanish">Spanish</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Email (optional — set at activation)</label>
+            <input id="apEmail" type="email" placeholder="patient@example.com" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+          </div>
+          <div id="apClinicianWrap" class="hidden">
+            <label class="block font-semibold text-slate-700 mb-1">Assign Clinician</label>
+            <select id="apClinician" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"><option value="">Assign Later</option></select>
+          </div>
+        </div>
+        <div class="pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block font-semibold text-rose-700 mb-1">Allergies (comma-separated)</label>
+            <input id="apAllergies" type="text" placeholder="Penicillin, Sulfa" class="w-full px-3 py-2 rounded-lg border border-rose-200 bg-rose-50/30 text-xs" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Existing Home Meds</label>
+            <input id="apHomeMeds" type="text" placeholder="Warfarin 5mg, Metformin" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Chronic Conditions</label>
+            <input id="apConditions" type="text" placeholder="AFib, CKD, Diabetes" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs" />
+          </div>
+        </div>
+        <div class="pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Guardian / Caregiver Name</label>
+            <input id="apGuardName" type="text" placeholder="e.g. Elena Rivera" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Relationship</label>
+            <input id="apGuardRel" type="text" placeholder="Spouse / Child" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Guardian Contact (email/phone)</label>
+            <input id="apGuardContact" type="text" placeholder="name@example.com" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs" />
+          </div>
+        </div>
+        <p id="apError" class="text-xs text-rose-600 hidden"></p>
+        <div class="flex flex-wrap justify-end gap-2 pt-2">
+          <button type="button" onclick="closeAddPatientModal()" class="px-4 py-2 rounded-lg border border-slate-300 font-semibold">Cancel</button>
+          <button type="submit" onclick="state.draftAfterAddPatient=false" class="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold">Create Patient &amp; Code</button>
+          <button type="submit" onclick="state.draftAfterAddPatient=true" class="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold">Save &amp; Draft Care Plan Now</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- EDIT / CONFIRM SAFETY PROFILE MODAL (Both Patient & Clinician) -->
+  <div id="safetyProfileModal" class="hidden fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full shadow-xl border border-slate-200 p-6 space-y-4 fade-in">
+      <div class="flex items-start justify-between">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900">Safety Profile &amp; Guardian Contact</h2>
+          <p class="text-xs text-slate-500">Gemini checks these allergies, home meds &amp; conditions on every draft and pulse check.</p>
+        </div>
+        <button onclick="closeSafetyProfileModal()" class="text-slate-400 hover:text-slate-700 text-xl leading-none">&times;</button>
+      </div>
+      <form onsubmit="submitSafetyProfile(event)" class="space-y-3 text-xs">
+        <div>
+          <label class="block font-semibold text-rose-700 mb-1">Allergies (comma-separated)</label>
+          <input id="spAllergies" type="text" placeholder="Penicillin, Ibuprofen..." class="w-full px-3 py-2 rounded-lg border border-rose-200 bg-rose-50/30 text-sm" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Existing Home / OTC Medications</label>
+          <input id="spHomeMeds" type="text" placeholder="Warfarin 5mg, Aspirin 81mg..." class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Chronic Conditions</label>
+          <input id="spConditions" type="text" placeholder="Atrial Fibrillation, Hypertension..." class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-slate-100">
+          <input id="spGuardName" type="text" placeholder="Guardian Name" class="px-3 py-2 rounded-lg border border-slate-300 text-xs" />
+          <input id="spGuardRel" type="text" placeholder="Relationship" class="px-3 py-2 rounded-lg border border-slate-300 text-xs" />
+          <input id="spGuardContact" type="text" placeholder="Email / Phone" class="px-3 py-2 rounded-lg border border-slate-300 text-xs" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeSafetyProfileModal()" class="px-4 py-2 rounded-lg border border-slate-300 font-semibold">Cancel</button>
+          <button id="spSaveBtn" type="submit" class="px-4 py-2 rounded-lg bg-teal-600 text-white font-semibold">Save &amp; Confirm</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- BYO KEY MODAL -->
+  <div id="byoModal" class="hidden fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full shadow-xl border border-slate-200 p-6 space-y-4 fade-in">
+      <div class="flex items-start justify-between">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900">BYO Gemini API Key Settings</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Stored server-side in <strong id="byoModalBackend">GCP Secret Manager</strong> (auto-expires after <span id="byoExpiryHours">24</span>h).</p>
+        </div>
+        <button onclick="closeByoModal()" class="text-slate-400 hover:text-slate-700 text-xl leading-none">&times;</button>
+      </div>
+      <div id="hospitalSharedCoverageBanner" class="hidden p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900"></div>
+      <div class="p-3.5 rounded-xl border border-slate-200 flex items-center justify-between gap-3">
+        <div>
+          <div class="text-xs font-semibold text-slate-800" id="byoStatusLabel">No personal BYO key saved</div>
+          <div class="text-xs text-slate-500 font-mono mt-0.5" id="byoMaskedHint"></div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="byoToggleBtn" onclick="toggleByoKey()" class="hidden text-xs font-semibold px-3 py-1.5 rounded-lg border border-slate-300 bg-white"></button>
+          <button id="byoDeleteBtn" onclick="deleteByoKey()" class="hidden text-xs font-semibold px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200">Delete Key</button>
+        </div>
+      </div>
+      <div id="hospitalShareCard" class="hidden p-3.5 rounded-xl bg-teal-50/70 border border-teal-200 flex items-center justify-between gap-3">
+        <div class="text-xs"><div class="font-semibold text-teal-900">Share my BYO key with hospital clinicians</div><div class="text-teal-800/80">Patients remain separate.</div></div>
+        <button id="hospitalShareToggleBtn" type="button" onclick="toggleHospitalShare()" class="px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 border"></button>
+      </div>
+      <form onsubmit="saveByoKey(event)" class="space-y-3">
+        <input id="byoKeyInput" type="password" autocomplete="off" required minlength="20" placeholder="AIza..." class="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm" />
+        <p id="byoModalError" class="text-xs text-rose-600 hidden"></p>
+        <div class="flex justify-end gap-2">
+          <button type="button" onclick="closeByoModal()" class="px-4 py-2 rounded-lg border border-slate-300 text-xs font-semibold">Close</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-teal-600 text-white text-xs font-semibold">Save &amp; Enable BYO</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- DISCHARGE INGESTION MODAL -->
+  <div id="docDischargeModal" class="hidden fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-xl w-full shadow-xl border border-slate-200 p-6 space-y-4 fade-in">
+      <div class="flex items-start justify-between">
+        <div>
+          <h2 class="text-lg font-bold text-slate-900">Draft Care Plan &amp; Run Allergy Check</h2>
+          <p class="text-xs text-slate-500" id="docDischargePatientLabel"></p>
+        </div>
+        <button onclick="closeDocDischargeModal()" class="text-slate-400 hover:text-slate-700 text-xl leading-none">&times;</button>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div id="docSampleButtons" class="flex flex-wrap gap-2"></div>
+        <select id="docDischargeLang" class="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-xs">
+          <option value="English">English</option><option value="Hindi">Hindi</option>
+          <option value="Telugu">Telugu</option><option value="Tamil">Tamil</option><option value="Spanish">Spanish</option>
+        </select>
+      </div>
+      <form onsubmit="submitClinicianDischarge(event)" class="space-y-3">
+        <input id="docDischargeFile" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" class="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-teal-50 file:text-teal-700" />
+        <textarea id="docDischargeText" rows="6" maxlength="4000" placeholder="Paste discharge note, or upload PDF (≤3 MB) / Photo (≤2 MB) above..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"></textarea>
+        <p id="docDischargeError" class="text-xs text-rose-600 hidden"></p>
+        <div class="flex justify-end gap-2">
+          <button type="button" onclick="closeDocDischargeModal()" class="px-4 py-2 rounded-lg border border-slate-300 text-xs font-semibold">Cancel</button>
+          <button id="docDischargeBtn" type="submit" class="px-4 py-2 rounded-lg bg-teal-600 text-white text-xs font-semibold">Generate Draft &amp; Check Safety</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- SAFETY-GATED CARE PLAN REVIEW & APPROVAL MODAL -->
+  <div id="reviewDraftModal" class="hidden fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto shadow-xl border border-slate-200 p-6 space-y-4 fade-in">
+      <div class="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">DRAFT REVIEW</span>
+            <span id="reviewVersionLabel" class="text-xs text-slate-500 font-semibold"></span>
+          </div>
+          <h2 class="text-lg font-bold text-slate-900 mt-1">Review Safety Warnings &amp; Approve Care Plan</h2>
+          <p class="text-xs text-slate-500" id="reviewPatientSubtitle"></p>
+        </div>
+        <button onclick="closeReviewModal()" class="text-slate-400 hover:text-slate-700 text-xl leading-none">&times;</button>
+      </div>
+
+      <!-- Safety Warnings Box -->
+      <div id="revSafetyWarningsBox" class="space-y-2"></div>
+
+      <form onsubmit="submitApproveCarePlan(event)" class="space-y-4 text-xs">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="sm:col-span-2">
+            <label class="block font-semibold text-slate-700 mb-1">Diagnosis / Procedure</label>
+            <input id="revDiagnosis" type="text" required class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Patient Language</label>
+            <select id="revLanguage" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white">
+              <option value="English">English</option><option value="Hindi">Hindi</option>
+              <option value="Telugu">Telugu</option><option value="Tamil">Tamil</option><option value="Spanish">Spanish</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Patient Summary</label>
+          <textarea id="revSummary" rows="2" required class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"></textarea>
+        </div>
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <label class="font-semibold text-slate-700">Medications (adjust any conflicting drugs here)</label>
+            <button type="button" onclick="addReviewMedRow()" class="text-teal-700 font-semibold hover:underline">+ Add Med</button>
+          </div>
+          <div id="revMedsContainer" class="space-y-2"></div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Daily Care Steps (one per line)</label>
+            <textarea id="revCareSteps" rows="3" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"></textarea>
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-700 mb-1">Diet &amp; Activity (one per line)</label>
+            <textarea id="revDietActivity" rows="3" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"></textarea>
+          </div>
+        </div>
+        <div>
+          <label class="block font-semibold text-rose-800 mb-1">Red-Flag Warning Signs (one per line)</label>
+          <textarea id="revRedFlags" rows="2" class="w-full px-3 py-2 rounded-lg border border-rose-200 bg-rose-50/40 text-xs"></textarea>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Follow-Up Notes</label>
+          <input id="revFollowUp" type="text" required class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+        </div>
+
+        <!-- Mandatory Safety Acknowledgment Gate when CRITICAL warnings exist -->
+        <div id="revSafetyAckBox" class="hidden p-3.5 rounded-xl bg-rose-50 border border-rose-300 space-y-2">
+          <label class="flex items-start gap-2 cursor-pointer text-rose-900 font-semibold">
+            <input id="revSafetyAckCheck" type="checkbox" class="mt-0.5 accent-rose-600" />
+            <span>I have reviewed all CRITICAL allergy/medication warnings above and adjusted or verified this plan for clinical safety.</span>
+          </label>
+          <input id="revSafetyAckNote" type="text" placeholder="Optional clinical rationale (audit-logged with your name & timestamp)" class="w-full px-3 py-1.5 rounded-lg border border-rose-200 bg-white text-xs" />
+        </div>
+
+        <p id="reviewError" class="text-xs text-rose-600 hidden"></p>
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" onclick="closeReviewModal()" class="px-4 py-2 rounded-lg border border-slate-300 font-semibold">Keep Draft</button>
+          <button id="approvePublishBtn" type="submit" class="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">Approve &amp; Publish + Schedule Reminders</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MONITOR, REMINDERS & DISCHARGE MODAL -->
+  <div id="monitorPatientModal" class="hidden fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto shadow-xl border border-slate-200 p-6 space-y-5 fade-in">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <div class="text-xs font-bold uppercase tracking-wide text-teal-700">Monitor, Reminders &amp; Episode Discharge</div>
+          <h2 id="monitorPatientTitle" class="text-xl font-bold text-slate-900"></h2>
+          <p id="monitorPatientMeta" class="text-xs text-slate-500 mt-0.5"></p>
+        </div>
+        <button onclick="closeMonitorModal()" class="text-slate-400 hover:text-slate-700 text-xl leading-none">&times;</button>
+      </div>
+      <div id="monitorModalBody" class="space-y-4 text-sm"></div>
+    </div>
+  </div>
+
+  <!-- LIVE RECOVERY CARD MODAL (Printable Portable Handoff) -->
+  <div id="handoffModal" class="hidden fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto shadow-xl border border-slate-200 p-6 space-y-4 fade-in">
+      <div class="flex items-center justify-between gap-2 no-print pb-3 border-b border-slate-100">
+        <h2 class="text-base font-bold text-slate-900">Live Recovery Card (Portable Clinical Handoff)</h2>
+        <div class="flex gap-2">
+          <button onclick="window.print()" class="px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold">Print / Save PDF</button>
+          <button onclick="closeHandoffModal()" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold">Close</button>
+        </div>
+      </div>
+      <div id="handoffPrintArea" class="space-y-4 text-sm"></div>
+    </div>
+  </div>
+
+  <!-- HIPAA TECHNICAL SAFEGUARDS & AUDIT MODAL -->
+  <div id="hipaaModal" class="hidden fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto shadow-xl border border-slate-200 p-6 space-y-5 fade-in">
+      <div class="flex items-start justify-between gap-2 pb-3 border-b border-slate-100">
+        <div>
+          <div class="text-xs font-bold uppercase tracking-wide text-indigo-700">Security &amp; Compliance</div>
+          <h2 class="text-lg font-bold text-slate-900">HIPAA Technical Safeguards &amp; PHI Audit Trail</h2>
+          <p class="text-xs text-slate-500">Transparent view of active prototype safeguards vs. production BAA/Vertex AI prerequisites.</p>
+        </div>
+        <button onclick="closeHipaaModal()" class="text-slate-400 hover:text-slate-700 text-xl leading-none">&times;</button>
+      </div>
+      <div id="hipaaModalBody" class="space-y-4 text-xs">Loading compliance status…</div>
+    </div>
+  </div>
+
+  <!-- ONE-TAP ER / PARAMEDIC EMERGENCY CARD MODAL -->
+  <div id="emergencyCardModal" class="hidden fixed inset-0 bg-slate-950/90 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full max-h-[92vh] overflow-y-auto shadow-2xl border-4 border-rose-600 p-6 space-y-4 fade-in">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <div class="text-xs font-extrabold uppercase tracking-wider text-rose-600">Emergency / Paramedic Card</div>
+          <h2 id="erPatientName" class="text-2xl font-extrabold text-slate-900"></h2>
+        </div>
+        <button onclick="closeEmergencyModal()" class="text-slate-500 hover:text-slate-900 text-2xl leading-none font-bold">&times;</button>
+      </div>
+      <div id="erCardBody" class="space-y-3 text-sm"></div>
+      <div class="grid grid-cols-2 gap-3 pt-2">
+        <a href="tel:112" class="text-center py-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-base">Call 112</a>
+        <a href="tel:911" class="text-center py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-base">Call 911</a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      publicConfig: null, user: null, byo: null, quota: null, samples: [],
+      carePlan: null, milestones: [], selectedDay: 1, hospitalOverview: null,
+      docDischargePatientId: null, verifiedInviteCode: null, reviewCtx: null,
+      safetyTargetPatientId: null, safetyMode: "patient",
+      activeWatchAlert: null, watchTrend: "SAME", watchTimerId: null,
+      allClinicianPatients: [], rosterFilter: "all", draftAfterAddPatient: false,
+      teachBackAnswers: {}, isSpeaking: false, lastInvitePatientName: "",
+    };
+    const LANG_LOCALE = { English: "en-US", Hindi: "hi-IN", Telugu: "te-IN", Tamil: "ta-IN", Spanish: "es-ES" };
+    const QUICK_REPLY_CHIPS = [
+      "Hold antibiotic & visit clinic today",
+      "Continue plan, recheck in 24h",
+      "Go to ER immediately for evaluation",
+      "Hydrate & monitor weight tomorrow",
+    ];
+    const MED_RECON_STYLE = {
+      NEW: "bg-teal-100 text-teal-800 border-teal-200",
+      CONTINUE: "bg-slate-100 text-slate-700 border-slate-200",
+      DOSE_CHANGED: "bg-amber-100 text-amber-900 border-amber-300",
+      STOP_HOLD: "bg-rose-600 text-white border-rose-700",
+    };
+    const ROLE_LABELS = {
+      patient: "Patient", direct_clinician: "Direct Clinician",
+      hospital_clinician: "Hospital Clinician", hospital_admin: "Hospital Admin",
+    };
+
+    function escapeHtml(val) {
+      return String(val ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+    function parseCsvList(str) {
+      return String(str || "").split(",").map((s) => s.trim()).filter(Boolean);
+    }
+    async function copyText(text) {
+      try { await navigator.clipboard.writeText(text); showBanner(`Copied ${text}.`, "success"); }
+      catch (_) { showBanner(`Code: ${text}`, "info"); }
+    }
+    function showBanner(message, type = "info", showByoBtn = false) {
+      const box = document.getElementById("bannerContainer");
+      const styles = {
+        info: "bg-teal-50 border-teal-200 text-teal-900", warn: "bg-amber-50 border-amber-200 text-amber-900",
+        error: "bg-rose-50 border-rose-200 text-rose-900", success: "bg-emerald-50 border-emerald-200 text-emerald-900",
+      };
+      box.className = "max-w-7xl w-full mx-auto px-4 sm:px-6 mt-4 no-print";
+      box.innerHTML = `<div class="rounded-xl border px-4 py-3 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${styles[type] || styles.info}">
+        <span>${escapeHtml(message)}</span>
+        <div class="flex items-center gap-2 shrink-0">
+          ${showByoBtn ? `<button onclick="openByoModal()" class="text-xs font-semibold px-3 py-1 rounded-lg bg-slate-900 text-white">Open BYO Settings</button>` : ""}
+          <button onclick="hideBanner()" class="text-xs font-semibold underline opacity-75">Dismiss</button>
+        </div></div>`;
+    }
+    function hideBanner() { const b = document.getElementById("bannerContainer"); b.className = "hidden"; b.innerHTML = ""; }
+
+    async function apiFetch(url, options = {}) {
+      const res = await fetch(url, { credentials: "same-origin", ...options });
+      let data = {};
+      try { data = await res.json(); } catch (_) {}
+      if (!res.ok) {
+        const err = new Error(data.message || `Request failed (${res.status})`);
+        err.status = res.status; err.data = data; throw err;
+      }
+      return data;
+    }
+    function handleAiError(err) {
+      showBanner(err.message, (err.status === 402 || err.data?.show_byo_prompt) ? "warn" : "error", Boolean(err.status === 402 || err.data?.show_byo_prompt));
+    }
+    function handleUsageUpdate(usage) {
+      if (!usage) return;
+      state.quota = {
+        ...(state.quota || {}), per_user_limit: usage.user_limit, user_used: usage.user_used,
+        user_remaining: usage.user_remaining, global_limit: usage.global_limit,
+        global_used: usage.global_used, global_remaining: usage.global_remaining,
+        using_byo: usage.using_byo, admin_contact: usage.admin_contact,
+      };
+      renderHeaderBadges();
+      if (usage.credits_exhausted_after_run && !usage.using_byo) {
+        showBanner(`This run completed! Demo credits are now 0. Contact ${usage.admin_contact} or add your own Gemini API key in BYO Settings.`, "warn", true);
+      }
+    }
+
+    async function copyInviteLink(code) {
+      const url = `${window.location.origin}/?invite=${encodeURIComponent(code)}`;
+      await copyText(url);
+    }
+    async function copyWhatsAppInvite(code) {
+      const url = `${window.location.origin}/?invite=${encodeURIComponent(code)}`;
+      const msg = `Post-Discharge Recovery Setup: Open ${url} and use code ${code} to activate your care plan and follow-up reminders.`;
+      await copyText(msg);
+    }
+    function initMicButtons() {
+      const supported = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+      document.querySelectorAll(".mic-btn").forEach((b) => b.classList.toggle("hidden", !supported));
+    }
+    function startDictation(targetId, btn) {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) return;
+      const rec = new SR();
+      const lang = state.carePlan?.preferred_language || state.user?.preferred_language || "English";
+      rec.lang = LANG_LOCALE[lang] || "en-US";
+      rec.interimResults = false;
+      const orig = btn.textContent;
+      btn.textContent = "Listening…";
+      btn.disabled = true;
+      rec.onresult = (ev) => {
+        const txt = ev.results?.[0]?.[0]?.transcript || "";
+        const inp = document.getElementById(targetId);
+        if (inp && txt) inp.value = (inp.value ? inp.value + " " : "") + txt;
+      };
+      rec.onend = () => { btn.textContent = orig; btn.disabled = false; };
+      rec.onerror = () => { btn.textContent = orig; btn.disabled = false; };
+      rec.start();
+    }
+    function toggleReadCarePlan() {
+      if (!("speechSynthesis" in window) || !state.carePlan?.structured) {
+        showBanner("Voice read-aloud is not supported in this browser.", "info");
+        return;
+      }
+      const btn = document.getElementById("voiceReadPlanBtn");
+      if (state.isSpeaking) {
+        window.speechSynthesis.cancel();
+        state.isSpeaking = false;
+        btn.textContent = "Listen to Care Plan";
+        return;
+      }
+      const cp = state.carePlan.structured;
+      const lines = [
+        cp.diagnosis_plain || "Care plan",
+        cp.patient_summary || "",
+        ...(cp.medications || []).map((m) => `${m.reconciliation_action === "STOP_HOLD" ? "Stop or hold" : "Take"} ${m.name} ${m.dosage} ${m.schedule}. ${m.plain_instructions}`),
+        ...(cp.red_flag_symptoms || []).length ? ["Warning signs: " + cp.red_flag_symptoms.join(". ")] : [],
+      ];
+      const utter = new SpeechSynthesisUtterance(lines.join(". "));
+      utter.lang = LANG_LOCALE[state.carePlan.preferred_language || "English"] || "en-US";
+      utter.onend = () => { state.isSpeaking = false; btn.textContent = "Listen to Care Plan"; };
+      utter.onerror = () => { state.isSpeaking = false; btn.textContent = "Listen to Care Plan"; };
+      state.isSpeaking = true;
+      btn.textContent = "Stop Audio";
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utter);
+    }
+    function buildVitalsSparklineSvg(checkins, alerts) {
+      const pts = [];
+      (alerts || []).forEach((a) => {
+        (a.hourly_updates || []).forEach((u) => {
+          const pain = (u.pain_level !== null && u.pain_level !== undefined) ? Number(u.pain_level) : null;
+          if (pain !== null) pts.push({ label: `Hr${u.hour_index}`, val: pain, risk: u.emergency_warning ? "HIGH" : (u.trend === "WORSE" ? "HIGH" : "MODERATE") });
+        });
+      });
+      if (!pts.length) {
+        const riskScore = { LOW: 2, MODERATE: 5, HIGH: 9 };
+        (checkins || []).slice().reverse().slice(-8).forEach((c) => {
+          pts.push({ label: c.day_number === 0 ? "48h" : `D${c.day_number}`, val: riskScore[c.risk_level] || 2, risk: c.risk_level });
+        });
+      }
+      if (!pts.length) return `<div class="text-xs text-slate-500">No vitals or risk trend points yet.</div>`;
+      const w = 320, h = 68, pad = 12;
+      const step = pts.length > 1 ? (w - 2 * pad) / (pts.length - 1) : 0;
+      const coords = pts.map((p, i) => ({ x: pts.length > 1 ? pad + i * step : w / 2, y: h - pad - (Math.min(10, Math.max(0, p.val)) / 10) * (h - 2 * pad), ...p }));
+      const polyline = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
+      const dotColor = (r) => r === "HIGH" ? "#e11d48" : r === "MODERATE" ? "#d97706" : "#059669";
+      return `<svg viewBox="0 0 ${w} ${h}" class="w-full max-w-md h-20 bg-slate-50 rounded-lg border border-slate-200">
+        ${coords.length > 1 ? `<polyline fill="none" stroke="#0f766e" stroke-width="2" points="${polyline}"/>` : ""}
+        ${coords.map((c) => `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="4" fill="${dotColor(c.risk)}"><title>${escapeHtml(c.label)}: ${c.val}/10 (${escapeHtml(c.risk)})</title></circle><text x="${c.x.toFixed(1)}" y="${h - 2}" text-anchor="middle" font-size="8" fill="#64748b">${escapeHtml(c.label)}</text>`).join("")}
+      </svg>`;
+    }
+    async function bootstrap() {
+      const [cfg, sampleData] = await Promise.all([apiFetch("/api/config/public"), apiFetch("/api/samples")]);
+      state.publicConfig = cfg; state.samples = sampleData.samples || [];
+      initMicButtons();
+      document.getElementById("modelLabel").textContent = cfg.model_name;
+      document.getElementById("authProviderBadge").textContent = cfg.auth_provider === "firebase" ? "Auth: Google Identity Platform" : "Auth: Local Dev Sandbox";
+      document.getElementById("byoBackendBadge").textContent = cfg.byo_backend === "gcp_secret_manager" ? "BYO: GCP Secret Manager" : "BYO: Local RAM Store";
+      if (cfg.demo_accounts_enabled) document.getElementById("demoQuickPanel").classList.remove("hidden");
+      if (cfg.demo_gate_required && !cfg.gate_unlocked) { showView("gateView"); return; }
+      try {
+        const me = await apiFetch("/api/auth/me");
+        state.user = me.user; state.byo = me.byo; state.quota = me.quota;
+        await enterAuthenticatedApp();
+      } catch (_) {
+        showView("authView");
+        const inv = new URLSearchParams(window.location.search).get("invite");
+        if (inv) {
+          switchAuthTab("activate");
+          document.getElementById("actCodeInput").value = inv.trim().toUpperCase();
+          await lookupInviteCode({ preventDefault() {} });
+        }
+      }
+    }
+
+    function showView(viewId) {
+      ["gateView", "authView", "patientView", "clinicianView"].forEach((id) => document.getElementById(id).classList.toggle("hidden", id !== viewId));
+      document.getElementById("topBar").classList.toggle("hidden", viewId === "gateView" || viewId === "authView");
+    }
+
+    async function enterAuthenticatedApp() {
+      hideBanner();
+      document.getElementById("navUserName").textContent = state.user.full_name;
+      document.getElementById("navUserRole").textContent = ROLE_LABELS[state.user.role] || state.user.role;
+      document.getElementById("navHandoffBtn").classList.toggle("hidden", state.user.role !== "patient");
+      document.getElementById("navEmergencyBtn").classList.toggle("hidden", state.user.role !== "patient");
+      document.getElementById("navHipaaBtn").classList.toggle(
+        "hidden",
+        !["direct_clinician", "hospital_admin"].includes(state.user.role)
+      );
+      renderHeaderBadges(); renderSampleButtons(); initMicButtons();
+      if (state.user.role === "patient") {
+        document.getElementById("navSubtitle").textContent = "Patient Companion · Follow-Up";
+        showView("patientView"); await loadPatientDashboard();
+      } else {
+        document.getElementById("navSubtitle").textContent = state.user.role === "hospital_admin" ? "Hospital Command Center" : "Clinician Triage Dashboard";
+        showView("clinicianView"); await refreshRoleDashboard();
+      }
+    }
+
+    function renderHeaderBadges() {
+      const badge = document.getElementById("creditsBadge");
+      if (state.byo?.enabled) {
+        badge.className = "hidden sm:inline-flex items-center text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200";
+        badge.textContent = `BYO Key (${state.byo.masked_hint || "active"})`;
+      } else if (state.byo?.using_hospital_shared_key) {
+        badge.className = "hidden sm:inline-flex items-center text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200";
+        badge.textContent = `Hospital BYO (${state.byo.hospital_shared_hint || "shared"})`;
+      } else if (state.quota) {
+        const rem = state.quota.user_remaining;
+        badge.className = `hidden sm:inline-flex items-center text-xs font-semibold px-2.5 py-1 rounded-full border ${rem > 0 ? "bg-slate-100 text-slate-700 border-slate-200" : "bg-rose-50 text-rose-700 border-rose-200"}`;
+        badge.textContent = `Credits: ${rem}/${state.quota.per_user_limit}`;
+      }
+    }
+
+    // Auth Handlers
+    async function submitGateCode(e) {
+      e.preventDefault();
+      try {
+        await apiFetch("/api/gate/unlock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ access_code: document.getElementById("gateCodeInput").value }) });
+        await bootstrap();
+      } catch (err) { const el = document.getElementById("gateError"); el.textContent = err.message; el.classList.remove("hidden"); }
+    }
+    function switchAuthTab(tab) {
+      document.getElementById("loginForm").classList.toggle("hidden", tab !== "login");
+      document.getElementById("activateFormWrap").classList.toggle("hidden", tab !== "activate");
+      document.getElementById("registerForm").classList.toggle("hidden", tab !== "register");
+      ["login", "activate", "register"].forEach((t) => {
+        const id = t === "login" ? "tabLoginBtn" : t === "activate" ? "tabActivateBtn" : "tabRegisterBtn";
+        document.getElementById(id).className = `flex-1 pb-3 font-semibold border-b-2 ${tab === t ? "border-teal-600 text-teal-700" : "border-transparent text-slate-500"}`;
+      });
+    }
+    function updateRegisterRoleFields() {
+      const role = document.querySelector('input[name="regRole"]:checked').value;
+      document.getElementById("regHospitalField").classList.toggle("hidden", role !== "hospital_admin");
+    }
+    function prefillDemoInvite() {
+      switchAuthTab("activate"); document.getElementById("actCodeInput").value = "PAT-DEMO01"; lookupInviteCode({ preventDefault() {} });
+    }
+    async function lookupInviteCode(e) {
+      e.preventDefault();
+      const errEl = document.getElementById("actLookupError"), formEl = document.getElementById("activateAccountForm");
+      errEl.classList.add("hidden"); formEl.classList.add("hidden");
+      const code = document.getElementById("actCodeInput").value.trim().toUpperCase();
+      try {
+        const info = await apiFetch(`/api/auth/invite/${encodeURIComponent(code)}`);
+        state.verifiedInviteCode = code;
+        document.getElementById("actCareTeamSummary").textContent = `Patient: ${info.full_name} — ${[info.clinician_name, info.hospital_name].filter(Boolean).join(" · ") || "Care Team"}`;
+        document.getElementById("actFullName").value = info.full_name || "";
+        document.getElementById("actEmail").value = info.prefilled_email || "";
+        formEl.classList.remove("hidden");
+      } catch (err) { errEl.textContent = err.message; errEl.classList.remove("hidden"); }
+    }
+    async function submitPatientActivation(e) {
+      e.preventDefault();
+      try {
+        await apiFetch("/api/auth/activate-patient", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ invite_code: state.verifiedInviteCode || document.getElementById("actCodeInput").value.trim().toUpperCase(), full_name: document.getElementById("actFullName").value, email: document.getElementById("actEmail").value, password: document.getElementById("actPassword").value }),
+        });
+        const me = await apiFetch("/api/auth/me"); state.user = me.user; state.byo = me.byo; state.quota = me.quota;
+        await enterAuthenticatedApp();
+      } catch (err) { const el = document.getElementById("actSubmitError"); el.textContent = err.message; el.classList.remove("hidden"); }
+    }
+    async function submitLogin(e) {
+      e.preventDefault();
+      try {
+        await apiFetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: document.getElementById("loginEmail").value, password: document.getElementById("loginPassword").value }) });
+        const me = await apiFetch("/api/auth/me"); state.user = me.user; state.byo = me.byo; state.quota = me.quota;
+        await enterAuthenticatedApp();
+      } catch (err) { const el = document.getElementById("loginError"); el.textContent = err.message; el.classList.remove("hidden"); }
+    }
+    async function quickDemoLogin(email) {
+      switchAuthTab("login"); document.getElementById("loginEmail").value = email; document.getElementById("loginPassword").value = "DemoPass123!";
+      await submitLogin({ preventDefault() {} });
+    }
+    async function submitRegister(e) {
+      e.preventDefault();
+      const role = document.querySelector('input[name="regRole"]:checked').value;
+      try {
+        await apiFetch("/api/auth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: document.getElementById("regEmail").value, password: document.getElementById("regPassword").value, full_name: document.getElementById("regName").value, role, hospital_name: role === "hospital_admin" ? document.getElementById("regHospitalName").value : null }) });
+        const me = await apiFetch("/api/auth/me"); state.user = me.user; state.byo = me.byo; state.quota = me.quota;
+        await enterAuthenticatedApp();
+      } catch (err) { const el = document.getElementById("registerError"); el.textContent = err.message; el.classList.remove("hidden"); }
+    }
+    async function logout() {
+      await apiFetch("/api/auth/logout", { method: "POST" });
+      if (state.watchTimerId) { clearInterval(state.watchTimerId); state.watchTimerId = null; }
+      state.user = null; state.byo = null; state.quota = null; state.carePlan = null; state.activeWatchAlert = null;
+      document.getElementById("newInviteBanner").classList.add("hidden"); hideBanner(); showView("authView");
+    }
+    function renderSampleButtons() {
+      document.getElementById("docSampleButtons").innerHTML = state.samples.map((s) =>
+        `<button type="button" onclick="loadSample('${escapeHtml(s.id)}', 'docDischargeText')" class="text-xs px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium border border-slate-200">Load: ${escapeHtml(s.category)}</button>`
+      ).join("");
+    }
+    function loadSample(id, target) { const f = state.samples.find((s) => s.id === id); if (f) document.getElementById(target).value = f.note; }
+
+    // ------------------------------------------------------------------
+    // Patient Companion
+    // ------------------------------------------------------------------
+    async function loadPatientDashboard() {
+      const data = await apiFetch("/api/patient/dashboard");
+      state.user = data.user; state.byo = data.byo; state.quota = data.quota;
+      state.carePlan = data.care_plan; state.milestones = data.milestones || [];
+      renderHeaderBadges();
+
+      const sp = data.user.safety_profile || {};
+      const chips = [];
+      if ((sp.allergies || []).length) sp.allergies.forEach((a) => chips.push(`<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold border border-rose-200">Allergy: ${escapeHtml(a)}</span>`));
+      else chips.push(`<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">No allergies recorded</span>`);
+      if ((sp.home_medications || []).length) chips.push(`<span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200">Home Meds: ${escapeHtml(sp.home_medications.join(", "))}</span>`);
+      if (sp.guardian_name || sp.guardian_contact) chips.push(`<span class="px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200">Guardian: ${escapeHtml(sp.guardian_name || sp.guardian_contact)}</span>`);
+      document.getElementById("patientSafetySummary").innerHTML = chips.join("");
+      document.getElementById("patConfirmedTag").classList.toggle("hidden", !sp.patient_confirmed_at);
+
+      const isDischarged = data.user.episode_status === "DISCHARGED";
+      const epBadge = document.getElementById("patEpisodeBadge");
+      epBadge.className = `text-[10px] font-bold px-2 py-0.5 rounded-full border ${isDischarged ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-teal-50 text-teal-700 border-teal-200"}`;
+      epBadge.textContent = isDischarged ? "DISCHARGED" : "MONITORING ACTIVE";
+
+      document.getElementById("patientCareTeamText").textContent =
+        `Care Team: ${[data.user.assigned_clinician_name, data.user.hospital_name].filter(Boolean).join(" · ") || "Assigned Care Team"}`;
+
+      // Handle Discharged + 48h Ping-Back
+      const dCard = document.getElementById("patientDischargedCard");
+      if (isDischarged) {
+        dCard.classList.remove("hidden");
+        document.getElementById("dischargedNoteText").textContent = data.user.discharge_summary_note || "Your care team marked your recovery complete.";
+        const until = data.user.reopen_until ? new Date(data.user.reopen_until) : null;
+        const hrsLeft = until ? Math.max(0, Math.ceil((until.getTime() - Date.now()) / 3600000)) : 0;
+        const open = until && until.getTime() > Date.now();
+        document.getElementById("pingWindowLabel").textContent = open
+          ? `2-day safety ping-back window open (${hrsLeft}h remaining).`
+          : "2-day safety ping-back window has closed.";
+        document.getElementById("patientPingForm").classList.toggle("hidden", !open);
+        document.getElementById("pingWindowClosedNote").classList.toggle("hidden", open);
+      } else {
+        dCard.classList.add("hidden");
+      }
+
+      if (data.care_plan) {
+        renderCarePlan(data.care_plan, data.user);
+        renderCarePlanHistory(data.care_plan_history || []);
+        renderPendingLabsPatient(data.pending_labs || []);
+        renderTeachBackQuiz(data.care_plan, data.user);
+        renderTimeline();
+        document.getElementById("waitingCarePlanCard").classList.add("hidden");
+        document.getElementById("carePlanSection").classList.remove("hidden");
+        document.getElementById("activeMonitoringArea").classList.toggle("hidden", isDischarged);
+        document.getElementById("medPickupCard").classList.toggle(
+          "hidden",
+          isDischarged || (data.user.med_pickup_status && data.user.med_pickup_status !== "UNKNOWN")
+        );
+      } else {
+        document.getElementById("waitingCarePlanCard").classList.remove("hidden");
+        document.getElementById("carePlanSection").classList.add("hidden");
+        document.getElementById("medPickupCard").classList.add("hidden");
+      }
+
+      if (data.checkins?.length) renderLatestTriage(data.checkins[0].triage, data.checkins[0].risk_level !== "LOW");
+      renderHourlyWatchCard(data.active_watch_alert || null, data.checkins || []);
+      const stabBanner = document.getElementById("stabilizedFollowupBanner");
+      if (!data.active_watch_alert && data.stabilized_followup_alert) {
+        stabBanner.classList.remove("hidden");
+      } else {
+        stabBanner.classList.add("hidden");
+      }
+      renderMedCheckHistory(data.med_safety_checks || []);
+      renderChatMessages(data.chat_messages || []);
+      renderPatientReminders(data.reminders || []);
+      renderPatientAlerts(data.alerts || []);
+    }
+
+    function selectWatchTrend(trend) {
+      state.watchTrend = trend;
+      const styles = {
+        BETTER: { on: "bg-emerald-600 text-white border-emerald-700", off: "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100" },
+        SAME: { on: "bg-amber-500 text-white border-amber-600", off: "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100" },
+        WORSE: { on: "bg-rose-600 text-white border-rose-700", off: "bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100" },
+      };
+      document.querySelectorAll(".watch-trend-btn").forEach((btn) => {
+        const t = btn.dataset.trend;
+        const s = styles[t] || styles.SAME;
+        btn.className = `watch-trend-btn py-2 px-3 rounded-lg border text-xs font-bold transition ${t === trend ? s.on : s.off}`;
+      });
+    }
+
+    function updateWatchCountdownText() {
+      const el = document.getElementById("watchCountdown");
+      const targetIso = state.activeWatchAlert?.next_hourly_checkin_at;
+      if (!el || !targetIso) return;
+      const diffMs = new Date(targetIso).getTime() - Date.now();
+      if (diffMs <= 0) {
+        el.textContent = "Due now — please update";
+        el.className = "font-mono text-sm font-bold text-rose-700";
+        return;
+      }
+      const totalSec = Math.floor(diffMs / 1000);
+      const mins = Math.floor(totalSec / 60);
+      const secs = totalSec % 60;
+      el.textContent = `Due in ${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+      el.className = "font-mono text-base font-bold text-amber-900";
+    }
+
+    function renderHourlyWatchCard(watchAlert, checkins) {
+      const card = document.getElementById("hourlyWatchCard");
+      if (state.watchTimerId) { clearInterval(state.watchTimerId); state.watchTimerId = null; }
+      state.activeWatchAlert = watchAlert;
+      if (!watchAlert || watchAlert.status !== "OPEN") {
+        card.classList.add("hidden");
+        return;
+      }
+      card.classList.remove("hidden");
+      selectWatchTrend(state.watchTrend || "SAME");
+
+      const riskCls = { HIGH: "bg-rose-100 text-rose-800 border border-rose-300", MODERATE: "bg-amber-100 text-amber-900 border border-amber-300", LOW: "bg-emerald-100 text-emerald-800 border border-emerald-300" };
+      const rb = document.getElementById("watchRiskBadge");
+      rb.className = `text-[11px] font-bold px-2 py-0.5 rounded-full ${riskCls[watchAlert.risk_level] || riskCls.MODERATE}`;
+      rb.textContent = `${watchAlert.risk_level} RISK`;
+      document.getElementById("watchDayLabel").textContent = watchAlert.day_number === 0 ? "48h Post-Discharge Ping-Back" : `Day ${watchAlert.day_number} Check-In`;
+
+      const updates = watchAlert.hourly_updates || [];
+      const lastUpd = updates.length ? updates[updates.length - 1] : null;
+      const lastGuidance = lastUpd?.guidance || null;
+      const linkedCheckin = (checkins || []).find((c) => c.id === watchAlert.checkin_id) || (checkins || [])[0] || null;
+      const initialTriage = linkedCheckin?.triage || {};
+
+      document.getElementById("watchEmergencyBanner").classList.toggle("hidden", !Boolean(lastUpd?.emergency_warning));
+      const reassBox = document.getElementById("watchReassuranceBox");
+      if (lastGuidance?.patient_reassurance) {
+        reassBox.innerHTML = `<strong class="text-teal-800">Latest guidance (Hour ${escapeHtml(lastUpd.hour_index)}):</strong> ${escapeHtml(lastGuidance.patient_reassurance)}`;
+        reassBox.classList.remove("hidden");
+      } else {
+        reassBox.classList.add("hidden");
+      }
+
+      const steps = (lastGuidance?.immediate_stabilization_steps?.length ? lastGuidance.immediate_stabilization_steps : null)
+        || (initialTriage.immediate_stabilization_steps?.length ? initialTriage.immediate_stabilization_steps : null)
+        || (initialTriage.recommended_patient_actions?.length ? initialTriage.recommended_patient_actions : null)
+        || [
+          "Rest in a comfortable position and stay hydrated with water unless on a fluid restriction.",
+          "Do not take new unapproved medications or change prescribed doses while waiting for your doctor.",
+          "Seek emergency care immediately if symptoms rapidly worsen, or you develop chest pain, fever, or trouble breathing.",
+        ];
+      document.getElementById("watchStabilizationSteps").innerHTML = steps.map((s) => `<li>${escapeHtml(s)}</li>`).join("");
+
+      const question = lastGuidance?.next_hourly_question
+        || initialTriage.hourly_check_question
+        || "How are your symptoms changing compared to an hour ago (pain, swelling, fever, breathing)?";
+      document.getElementById("watchQuestionText").textContent = question;
+
+      const histWrap = document.getElementById("watchHistoryWrap");
+      const histList = document.getElementById("watchHistoryList");
+      if (!updates.length) {
+        histWrap.classList.add("hidden");
+      } else {
+        histWrap.classList.remove("hidden");
+        const tBadge = { BETTER: "bg-emerald-100 text-emerald-800", SAME: "bg-amber-100 text-amber-900", WORSE: "bg-rose-100 text-rose-800" };
+        histList.innerHTML = updates.slice().reverse().map((u) => {
+          const meta = [u.temperature ? `Temp: ${u.temperature}` : "", u.pain_level !== null && u.pain_level !== undefined ? `Pain: ${u.pain_level}/10` : ""].filter(Boolean).join(" · ");
+          return `<div class="p-3 rounded-xl bg-white border ${u.emergency_warning ? "border-rose-400" : "border-amber-200"} text-xs space-y-1">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <span class="font-bold text-slate-900">Hour ${escapeHtml(u.hour_index)}</span>
+                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full ${tBadge[u.trend] || tBadge.SAME}">${escapeHtml(u.trend)}</span>
+                ${u.emergency_warning ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-rose-600 text-white">EMERGENCY FLAG</span>` : ""}
+              </div>
+              <span class="text-[10px] text-slate-500">${escapeHtml(new Date(u.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</span>
+            </div>
+            ${meta ? `<div class="text-[11px] font-medium text-slate-600">${escapeHtml(meta)}</div>` : ""}
+            <div class="text-slate-800">${escapeHtml(u.status_note)}</div>
+          </div>`;
+        }).join("");
+      }
+
+      updateWatchCountdownText();
+      state.watchTimerId = setInterval(updateWatchCountdownText, 1000);
+    }
+
+    async function submitHourlyUpdate(e) {
+      e.preventDefault();
+      if (!state.activeWatchAlert) return;
+      const btn = document.getElementById("watchSubmitBtn");
+      btn.disabled = true; btn.textContent = "Sending…";
+      try {
+        const painRaw = document.getElementById("watchPain").value.trim();
+        const res = await apiFetch("/api/patient/hourly-update", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            alert_id: state.activeWatchAlert.id,
+            trend: state.watchTrend || "SAME",
+            status_note: document.getElementById("watchNote").value.trim(),
+            temperature: document.getElementById("watchTemp").value.trim() || null,
+            pain_level: painRaw === "" ? null : Number(painRaw),
+          }),
+        });
+        document.getElementById("watchNote").value = "";
+        document.getElementById("watchTemp").value = "";
+        document.getElementById("watchPain").value = "";
+        handleUsageUpdate(res.usage);
+        showBanner(
+          res.guidance?.emergency_warning
+            ? "Emergency warning triggered! Please seek urgent medical care immediately."
+            : res.watch_stopped
+              ? "Hourly checks stopped because your symptoms improved. Your doctor will still follow up to confirm."
+              : `Hour ${res.hourly_update?.hour_index || ""} status update sent to your care team.`,
+          res.guidance?.emergency_warning ? "error" : "success"
+        );
+        await loadPatientDashboard();
+      } catch (err) {
+        handleAiError(err);
+        if (err.status === 400) await loadPatientDashboard();
+      } finally {
+        btn.disabled = false; btn.textContent = "Send Hourly Status Update";
+      }
+    }
+
+    async function submitPatientPingBack(e) {
+      e.preventDefault();
+      try {
+        const res = await apiFetch("/api/patient/ping-back", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: document.getElementById("pingBackMessage").value }),
+        });
+        document.getElementById("pingBackMessage").value = "";
+        showBanner(res.patient_message, "success");
+        await loadPatientDashboard();
+      } catch (err) { showBanner(err.message, "error"); }
+    }
+
+    function renderCarePlan(plan, userObj = null) {
+      const cp = plan.structured;
+      document.getElementById("planVersionBadge").textContent = `v${plan.version_number || 1} Published`;
+      document.getElementById("planLanguageBadge").textContent = plan.preferred_language || "English";
+      const tbBadge = document.getElementById("planTeachBackBadge");
+      const u = userObj || state.user;
+      if (u?.teach_back_completed_at) {
+        tbBadge.textContent = `Plan Understood ${u.teach_back_score || "✓"}`;
+        tbBadge.classList.remove("hidden");
+      } else tbBadge.classList.add("hidden");
+      document.getElementById("planDiagnosis").textContent = cp.diagnosis_plain || "Recovery Care Plan";
+      document.getElementById("planSummary").textContent = cp.patient_summary || "";
+      document.getElementById("planApprovedMeta").textContent = plan.approved_by_name ? `Approved by ${plan.approved_by_name}${plan.safety_acknowledged ? " · Safety warnings reviewed" : ""}` : "";
+
+      const allMeds = cp.medications || [];
+      const stopMeds = allMeds.filter((m) => m.reconciliation_action === "STOP_HOLD");
+      const activeMeds = allMeds.filter((m) => m.reconciliation_action !== "STOP_HOLD");
+      const stopBanner = document.getElementById("stopHoldMedsBanner");
+      if (stopMeds.length) {
+        document.getElementById("stopHoldMedsList").innerHTML = stopMeds.map((m) => `<div><strong>${escapeHtml(m.name)}</strong> ${escapeHtml(m.dosage)} — ${escapeHtml(m.reconciliation_note || m.plain_instructions || "Pause/stop until doctor clears.")}</div>`).join("");
+        stopBanner.classList.remove("hidden");
+      } else stopBanner.classList.add("hidden");
+
+      document.getElementById("planMeds").innerHTML = allMeds.map((m) => {
+        const act = m.reconciliation_action || "CONTINUE";
+        const cls = MED_RECON_STYLE[act] || MED_RECON_STYLE.CONTINUE;
+        return `<div class="p-3 rounded-xl ${act === "STOP_HOLD" ? "bg-rose-50 border-rose-300" : "bg-slate-50 border-slate-200"} border">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-sm font-semibold">${escapeHtml(m.name)}</span>
+            <div class="flex items-center gap-1.5">
+              <span class="text-[10px] font-bold px-1.5 py-0.5 rounded border ${cls}">${escapeHtml(act.replace("_", " / "))}</span>
+              <span class="text-xs text-teal-700 bg-teal-50 px-2 py-0.5 rounded-full border border-teal-200">${escapeHtml(m.dosage)}</span>
+            </div>
+          </div>
+          <div class="text-xs font-medium text-slate-700 mt-1">${escapeHtml(m.schedule)}</div>
+          <div class="text-xs text-slate-500 mt-0.5">${escapeHtml(m.plain_instructions)}${m.reconciliation_note ? ` · ${escapeHtml(m.reconciliation_note)}` : ""}</div>
+        </div>`;
+      }).join("") || `<div class="text-xs text-slate-500">No medications listed.</div>`;
+
+      document.getElementById("planCareSteps").innerHTML = (cp.daily_care_steps || []).map((s) => `<li>${escapeHtml(s)}</li>`).join("");
+      document.getElementById("planDietActivity").innerHTML = (cp.diet_and_activity || []).map((s) => `<li>${escapeHtml(s)}</li>`).join("");
+      const avoid = cp.avoid_otc_and_food || [];
+      document.getElementById("avoidOtcBox").classList.toggle("hidden", !avoid.length);
+      document.getElementById("planAvoidOtc").innerHTML = avoid.map((s) => `<li>${escapeHtml(s)}</li>`).join("");
+      document.getElementById("planRedFlags").innerHTML = (cp.red_flag_symptoms || []).map((s) => `<li>${escapeHtml(s)}</li>`).join("");
+      document.getElementById("planFollowUp").textContent = `Follow-up: ${cp.follow_up_notes || ""}`;
+      document.getElementById("checkinMedsList").innerHTML = activeMeds.map((m) =>
+        `<label class="flex items-center gap-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer text-xs"><input type="checkbox" class="med-check accent-teal-600" data-name="${escapeHtml(m.name)}" checked /><span><strong>${escapeHtml(m.name)}</strong> (${escapeHtml(m.dosage)}) — ${escapeHtml(m.schedule)}</span></label>`
+      ).join("") || `<div class="text-xs text-slate-500">No scheduled active medications.</div>`;
+    }
+
+    function renderPendingLabsPatient(labs) {
+      const wrap = document.getElementById("patientLabsWrap");
+      if (!labs.length) { wrap.classList.add("hidden"); return; }
+      wrap.classList.remove("hidden");
+      document.getElementById("patientLabsList").innerHTML = labs.map((l) => `
+        <div class="p-2.5 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-2">
+          <div>
+            <div class="font-semibold text-slate-900">${escapeHtml(l.name)} <span class="text-slate-500 font-normal">· ${escapeHtml(l.due_window)}</span></div>
+            <div class="text-slate-600">${escapeHtml(l.purpose)}</div>
+          </div>
+          ${l.status === "PENDING" ? `<button type="button" onclick="markPatientLabDone('${escapeHtml(l.id)}')" class="px-2.5 py-1 rounded bg-teal-600 text-white font-semibold shrink-0">Mark Done</button>` : `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${l.status === "REVIEWED" ? "bg-emerald-100 text-emerald-800" : "bg-indigo-100 text-indigo-800"}">${escapeHtml(l.status)}</span>`}
+        </div>`).join("");
+    }
+    async function markPatientLabDone(labId) {
+      await apiFetch(`/api/patient/labs/${labId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "COMPLETED", result_note: "Completed by patient" }) });
+      showBanner("Marked lab/test as completed. Your care team will review it.", "success");
+      await loadPatientDashboard();
+    }
+
+    function renderTeachBackQuiz(plan, userObj) {
+      const qs = plan?.structured?.teach_back_questions || [];
+      const wrap = document.getElementById("teachBackWrap");
+      if (!qs.length) { wrap.classList.add("hidden"); return; }
+      wrap.classList.remove("hidden");
+      state.teachBackAnswers = {};
+      document.getElementById("teachBackScoreText").textContent = userObj?.teach_back_completed_at ? `Completed (${userObj.teach_back_score})` : "";
+      document.getElementById("teachBackQuestionsList").innerHTML = qs.map((q, qi) => `
+        <div class="p-3 rounded-lg bg-white border border-teal-200 space-y-2 text-xs">
+          <div class="font-semibold text-slate-900">${qi + 1}. ${escapeHtml(q.question)}</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            ${(q.options || []).map((opt, oi) => `<button type="button" onclick="pickTeachBack(${qi}, ${oi}, ${q.correct_index}, this)" class="tb-opt-${qi} text-left px-2.5 py-1.5 rounded border border-slate-200 hover:border-teal-400">${escapeHtml(opt)}</button>`).join("")}
+          </div>
+          <div id="tbExp_${qi}" class="hidden text-[11px] text-slate-600"></div>
+        </div>`).join("");
+    }
+    function pickTeachBack(qi, oi, correctIdx, btn) {
+      state.teachBackAnswers[qi] = (oi === correctIdx);
+      document.querySelectorAll(`.tb-opt-${qi}`).forEach((b) => b.classList.remove("bg-teal-600", "text-white", "border-teal-700", "bg-rose-50", "border-rose-400"));
+      btn.classList.add(oi === correctIdx ? "bg-teal-600" : "bg-rose-50", oi === correctIdx ? "text-white" : "border-rose-400");
+      const q = state.carePlan?.structured?.teach_back_questions?.[qi];
+      const exp = document.getElementById(`tbExp_${qi}`);
+      if (q && exp) {
+        exp.textContent = (oi === correctIdx ? "Correct! " : "Good try: ") + (q.explanation || "");
+        exp.classList.remove("hidden");
+      }
+    }
+    async function submitTeachBackQuiz() {
+      const qs = state.carePlan?.structured?.teach_back_questions || [];
+      if (!qs.length) return;
+      const score = qs.reduce((acc, _, i) => acc + (state.teachBackAnswers[i] ? 1 : 0), 0);
+      await apiFetch("/api/patient/teach-back", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ care_plan_id: state.carePlan.id, score, total: qs.length }),
+      });
+      showBanner(`Teach-Back recorded (${score}/${qs.length})! Your care team now sees "Plan Understood".`, "success");
+      await loadPatientDashboard();
+    }
+
+    async function submitMedPickupOk() {
+      await apiFetch("/api/patient/med-pickup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "GOT_ALL" }) });
+      showBanner("Great! All discharge prescriptions confirmed picked up.", "success");
+      await loadPatientDashboard();
+    }
+    async function submitMedPickupIssue(e) {
+      e.preventDefault();
+      await apiFetch("/api/patient/med-pickup", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: "ISSUE",
+          issue_type: document.getElementById("pickupIssueType").value,
+          missing_meds: document.getElementById("pickupMissingMeds").value,
+          note: document.getElementById("pickupNote").value,
+        }),
+      });
+      showBanner("Care team alerted about your prescription pickup issue so they can help quickly.", "warn");
+      await loadPatientDashboard();
+    }
+    async function submitQuickOkCheckin() {
+      const btn = document.getElementById("quickOkBtn");
+      btn.disabled = true; btn.textContent = "Saving…";
+      try {
+        await apiFetch("/api/patient/quick-ok", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ day_number: state.selectedDay }),
+        });
+        showBanner(`Day ${state.selectedDay} logged as All Good (0 AI credits used)!`, "success");
+        await loadPatientDashboard();
+      } catch (err) { showBanner(err.message, "error"); }
+      finally { btn.disabled = false; btn.textContent = "All Good Today (0 Credits)"; }
+    }
+
+    async function submitMedSafetyCheck(e) {
+      e.preventDefault();
+      const btn = document.getElementById("medCheckBtn");
+      btn.disabled = true; btn.textContent = "Checking…";
+      try {
+        const form = new FormData();
+        form.append("medication_query", document.getElementById("medCheckQuery").value.trim());
+        form.append("already_took", document.getElementById("medCheckTook").checked ? "true" : "false");
+        const f = document.getElementById("medCheckPhoto").files?.[0];
+        if (f) form.append("photo", f);
+        const res = await apiFetch("/api/patient/med-check", { method: "POST", body: form });
+        handleUsageUpdate(res.usage);
+        renderMedCheckResult(res.result);
+        document.getElementById("medCheckQuery").value = "";
+        document.getElementById("medCheckPhoto").value = "";
+        document.getElementById("medCheckTook").checked = false;
+        if (res.alert_created) showBanner("DO NOT TAKE alert escalated immediately to your doctor!", "error");
+        await loadPatientDashboard();
+      } catch (err) { handleAiError(err); }
+      finally { btn.disabled = false; btn.textContent = "Check Safety With Gemini (1 Credit)"; }
+    }
+    function renderMedCheckResult(r) {
+      const box = document.getElementById("medCheckResultBox");
+      const sty = { SAFE: "bg-emerald-50 border-emerald-300 text-emerald-900", CAUTION: "bg-amber-50 border-amber-300 text-amber-950", DO_NOT_TAKE: "bg-rose-50 border-rose-400 text-rose-900" };
+      box.className = `p-3.5 rounded-xl border text-xs space-y-1.5 ${sty[r.verdict] || sty.CAUTION}`;
+      box.innerHTML = `<div class="flex items-center justify-between gap-2 font-bold"><span>${escapeHtml(r.identified_item)} (${escapeHtml(r.matched_generic_or_class)})</span><span class="px-2 py-0.5 rounded-full bg-white border">${escapeHtml(String(r.verdict || "").replace(/_/g, " "))}</span></div>
+        <div>${escapeHtml(r.patient_explanation)}</div>
+        ${(r.conflict_reasons || []).length ? `<ul class="list-disc list-inside font-semibold">${r.conflict_reasons.map((c) => `<li>${escapeHtml(c)}</li>`).join("")}</ul>` : ""}
+        <div class="font-bold pt-1">Next step: ${escapeHtml(r.recommended_action)}</div>`;
+    }
+    function renderMedCheckHistory(checks) {
+      const wrap = document.getElementById("medCheckHistoryWrap");
+      if (!checks.length) { wrap.classList.add("hidden"); return; }
+      wrap.classList.remove("hidden");
+      const bCls = { SAFE: "bg-emerald-100 text-emerald-800", CAUTION: "bg-amber-100 text-amber-900", DO_NOT_TAKE: "bg-rose-100 text-rose-800" };
+      document.getElementById("medCheckHistoryList").innerHTML = checks.slice(0, 5).map((c) =>
+        `<div class="flex items-center justify-between gap-2 py-1 border-b border-slate-100 last:border-0">
+          <span class="truncate">${escapeHtml(c.identified_item)}${c.had_photo ? " · Photo" : ""}</span>
+          <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${bCls[c.verdict] || bCls.CAUTION}">${escapeHtml(String(c.verdict).replace(/_/g, " "))}</span>
+        </div>`
+      ).join("");
+    }
+
+    function renderChatMessages(msgs) {
+      const box = document.getElementById("chatMessagesBox");
+      if (!msgs.length) {
+        box.innerHTML = `<div class="text-slate-500 text-center py-6">Ask anything about your care plan, diet, showering, or medications.</div>`;
+        return;
+      }
+      box.innerHTML = msgs.map((m) => {
+        const isUser = m.sender === "patient";
+        const cites = m.metadata?.grounded_citations || [];
+        const esc = Boolean(m.metadata?.escalation_recommended);
+        return `<div class="flex ${isUser ? "justify-end" : "justify-start"}">
+          <div class="max-w-[85%] rounded-xl px-3 py-2 space-y-1 ${isUser ? "bg-teal-600 text-white" : esc ? "bg-rose-50 border border-rose-300 text-rose-950" : "bg-white border border-slate-200 text-slate-800"}">
+            <div>${escapeHtml(m.content)}</div>
+            ${cites.length ? `<div class="flex flex-wrap gap-1 pt-0.5">${cites.map((c) => `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">${escapeHtml(c)}</span>`).join("")}</div>` : ""}
+            ${esc ? `<div class="text-[10px] font-bold text-rose-700">Red-flag alert sent to your doctor · Hourly Watch started.</div>` : ""}
+          </div>
+        </div>`;
+      }).join("");
+      box.scrollTop = box.scrollHeight;
+    }
+    async function submitRecoveryChat(e) {
+      e.preventDefault();
+      const inp = document.getElementById("chatInput"), btn = document.getElementById("chatSendBtn");
+      const msg = inp.value.trim(); if (!msg) return;
+      btn.disabled = true; btn.textContent = "…";
+      try {
+        const res = await apiFetch("/api/patient/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: msg }) });
+        inp.value = ""; handleUsageUpdate(res.usage);
+        if (res.alert_created) showBanner("A possible warning sign was detected in your chat — your doctor has been alerted and Hourly Watch is active.", "error");
+        await loadPatientDashboard();
+      } catch (err) { handleAiError(err); }
+      finally { btn.disabled = false; btn.textContent = "Send"; }
+    }
+
+    function openEmergencyModal() {
+      const u = state.user || {}, sp = u.safety_profile || {}, meds = state.carePlan?.structured?.medications || [];
+      document.getElementById("erPatientName").textContent = u.full_name || "Patient";
+      const stopMeds = meds.filter((m) => m.reconciliation_action === "STOP_HOLD");
+      const actMeds = meds.filter((m) => m.reconciliation_action !== "STOP_HOLD");
+      document.getElementById("erCardBody").innerHTML = `
+        <div class="p-3.5 rounded-xl bg-rose-600 text-white">
+          <div class="text-xs font-bold uppercase">Allergies</div>
+          <div class="text-lg font-extrabold mt-0.5">${(sp.allergies || []).length ? escapeHtml(sp.allergies.join(" · ")) : "None documented"}</div>
+        </div>
+        <div class="p-3 rounded-xl bg-teal-50 border border-teal-200 text-xs">
+          <div class="font-bold uppercase text-teal-800">Active Condition / Procedure</div>
+          <div class="font-bold text-slate-900 mt-0.5">${escapeHtml(state.carePlan?.structured?.diagnosis_plain || "Post-discharge recovery")}</div>
+        </div>
+        ${stopMeds.length ? `<div class="p-3 rounded-xl bg-rose-50 border border-rose-300 text-xs text-rose-900"><div class="font-bold uppercase">STOPPED / HELD MEDS</div><div>${stopMeds.map((m) => escapeHtml(`${m.name} ${m.dosage}`)).join(" · ")}</div></div>` : ""}
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+          <div class="font-bold uppercase text-slate-600 mb-1">Current Discharge + Home Meds</div>
+          <div>${[...actMeds.map((m) => `${m.name} ${m.dosage}`), ...(sp.home_medications || [])].map((s) => escapeHtml(s)).join(" · ") || "None listed"}</div>
+        </div>
+        <div class="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-xs">
+          <div class="font-bold uppercase text-indigo-800">Emergency Guardian Contact</div>
+          <div class="font-bold text-slate-900">${escapeHtml(sp.guardian_name || "Not listed")} ${sp.guardian_relationship ? `(${escapeHtml(sp.guardian_relationship)})` : ""} — ${escapeHtml(sp.guardian_contact || "")}</div>
+        </div>`;
+      document.getElementById("emergencyCardModal").classList.remove("hidden");
+    }
+    function closeEmergencyModal() { document.getElementById("emergencyCardModal").classList.add("hidden"); }
+
+    function renderCarePlanHistory(history) {
+      const det = document.getElementById("patientHistoryDetails");
+      if (!history.length) { det.classList.add("hidden"); return; }
+      det.classList.remove("hidden");
+      document.getElementById("patientHistoryList").innerHTML = history.map((p) =>
+        `<div class="p-2.5 rounded-lg border border-slate-200 bg-slate-50"><strong>v${p.version_number}</strong> · ${escapeHtml(p.structured?.diagnosis_plain || "")} <span class="text-slate-500">(${escapeHtml(p.preferred_language || "English")} · Archived)</span></div>`
+      ).join("");
+    }
+
+    function renderTimeline() {
+      const st = { UPCOMING: "bg-slate-100 text-slate-600 border-slate-200", COMPLETED: "bg-emerald-50 text-emerald-700 border-emerald-200", ESCALATED: "bg-rose-50 text-rose-700 border-rose-200" };
+      document.getElementById("timelineGrid").innerHTML = state.milestones.map((m) => {
+        const active = m.day_number === state.selectedDay;
+        return `<button type="button" onclick="selectDay(${m.day_number})" class="text-left p-3 rounded-xl border transition ${active ? "border-teal-600 bg-teal-50 ring-2 ring-teal-500/20" : "border-slate-200 bg-white hover:border-teal-300"}">
+          <div class="flex items-center justify-between"><span class="text-xs font-bold">Day ${m.day_number}</span><span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full border ${st[m.status] || st.UPCOMING}">${escapeHtml(m.status)}</span></div>
+          <div class="text-xs font-semibold text-slate-700 mt-1">${escapeHtml(m.title)}</div></button>`;
+      }).join("");
+      document.getElementById("selectedDayLabel").textContent = `Day ${state.selectedDay}`;
+    }
+    function selectDay(d) { state.selectedDay = d; renderTimeline(); }
+    function previewPhoto(e) { const img = document.getElementById("photoPreview"), f = e.target.files?.[0]; if (!f) { img.classList.add("hidden"); return; } img.src = URL.createObjectURL(f); img.classList.remove("hidden"); }
+
+    async function submitPatientCheckin(e) {
+      e.preventDefault();
+      const btn = document.getElementById("checkinBtn"); btn.disabled = true; btn.textContent = "Analyzing…";
+      try {
+        const meds = Array.from(document.querySelectorAll(".med-check")).map((el) => ({ name: el.dataset.name, taken: el.checked }));
+        const form = new FormData();
+        form.append("day_number", String(state.selectedDay));
+        form.append("meds_taken_json", JSON.stringify(meds));
+        form.append("symptoms_text", document.getElementById("checkinSymptoms").value);
+        const f = document.getElementById("checkinPhoto").files?.[0]; if (f) form.append("photo", f);
+        const res = await apiFetch("/api/patient/checkin", { method: "POST", body: form });
+        state.milestones = res.milestones || []; renderTimeline(); renderLatestTriage(res.triage, Boolean(res.alert_created));
+        handleUsageUpdate(res.usage); await loadPatientDashboard();
+      } catch (err) { handleAiError(err); } finally { btn.disabled = false; btn.textContent = "Submit Follow-Up & Run Safety Triage"; }
+    }
+
+    function renderLatestTriage(triage, escalated) {
+      document.getElementById("latestTriageCard").classList.remove("hidden");
+      const cls = { LOW: "bg-emerald-100 text-emerald-800", MODERATE: "bg-amber-100 text-amber-800", HIGH: "bg-rose-100 text-rose-800" };
+      const badge = document.getElementById("triageRiskBadge");
+      badge.className = `text-xs font-bold px-2.5 py-0.5 rounded-full ${cls[triage.risk_level] || cls.LOW}`;
+      badge.textContent = `${triage.risk_level} RISK`;
+      const sBadge = document.getElementById("triageSeverityBadge");
+      if (triage.severity && triage.severity.severity_score !== undefined) {
+        const tierSty = { P1_CRITICAL: "bg-rose-600 text-white border-rose-700", P2_URGENT: "bg-amber-100 text-amber-900 border-amber-300", P3_FOLLOWUP: "bg-teal-50 text-teal-800 border-teal-200" };
+        sBadge.className = `text-[10px] font-bold px-2 py-0.5 rounded-full border ${tierSty[triage.severity.priority_tier] || tierSty.P3_FOLLOWUP}`;
+        sBadge.textContent = `Score ${triage.severity.severity_score}/100 · ${String(triage.severity.priority_tier || "").replace("_", " ")}`;
+        sBadge.classList.remove("hidden");
+      } else {
+        sBadge.classList.add("hidden");
+      }
+      document.getElementById("triagePatientMsg").textContent = triage.patient_message || "";
+      document.getElementById("triageActions").innerHTML = (triage.recommended_patient_actions || []).map((a) => `<li>${escapeHtml(a)}</li>`).join("");
+      const stabSteps = triage.immediate_stabilization_steps || [];
+      const stabWrap = document.getElementById("triageStabilizationWrap");
+      if (stabSteps.length) {
+        document.getElementById("triageStabilizationList").innerHTML = stabSteps.map((s) => `<li>${escapeHtml(s)}</li>`).join("");
+        stabWrap.classList.remove("hidden");
+      } else {
+        stabWrap.classList.add("hidden");
+      }
+      document.getElementById("triageSignals").innerHTML = (triage.detected_signals || []).map((s) => `<span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">${escapeHtml(s)}</span>`).join("");
+      const esc = document.getElementById("triageEscalationNote");
+      if (escalated) { esc.textContent = "Escalated to your care team with SBAR + FHIR R4 alert."; esc.classList.remove("hidden"); } else esc.classList.add("hidden");
+    }
+
+    function renderPatientReminders(rems) {
+      const box = document.getElementById("patientRemindersList");
+      const active = rems.filter((r) => r.status !== "CANCELLED").slice(0, 6);
+      if (!active.length) { box.innerHTML = "No scheduled reminders."; return; }
+      box.innerHTML = active.map((r) => `<div class="flex items-center justify-between gap-2 py-1 border-b border-slate-100 last:border-0">
+        <span class="truncate"><strong>${escapeHtml(r.recipient_type === "GUARDIAN" ? "Guardian" : "You")}</strong> · ${escapeHtml(r.title)}</span>
+        <span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${r.status === "SENT" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}">${escapeHtml(r.status)}</span></div>`).join("");
+    }
+
+    function renderPatientAlerts(alerts) {
+      const box = document.getElementById("patientAlertsList");
+      if (!alerts.length) { box.innerHTML = "No escalations yet."; return; }
+      box.innerHTML = alerts.map((a) => `<div class="p-2.5 rounded-lg border ${a.status === "ACKNOWLEDGED" ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}">
+        <div class="flex justify-between font-bold"><span>${a.day_number === 0 ? "48h Ping-Back" : `Day ${a.day_number}`} · ${escapeHtml(a.risk_level)}</span><span>${escapeHtml(a.status)}</span></div>
+        ${a.status === "ACKNOWLEDGED" ? `<div class="mt-1"><strong>${escapeHtml(a.acknowledged_by_name || "Care Team")}:</strong> ${escapeHtml(a.ack_note || "Reviewed")}</div>` : `<div class="mt-1">Awaiting review.</div>`}</div>`).join("");
+    }
+
+    // ------------------------------------------------------------------
+    // Clinician & Hospital Admin Dashboard
+    // ------------------------------------------------------------------
+    async function refreshRoleDashboard() {
+      const role = state.user.role, isAdmin = role === "hospital_admin";
+      document.getElementById("hospitalAdminSection").classList.toggle("hidden", !isAdmin);
+      document.getElementById("alertClinicianFilter").classList.toggle("hidden", !isAdmin);
+      document.getElementById("apClinicianWrap").classList.toggle("hidden", !isAdmin);
+      document.getElementById("clinicianRoleLabel").textContent = ROLE_LABELS[role] || role;
+      document.getElementById("clinicianHeaderTitle").textContent = isAdmin ? (state.user.hospital_name || "Hospital Command Center") : state.user.full_name;
+      document.getElementById("clinicianHeaderSub").textContent = isAdmin ? "Manage clinicians, safety profiles, escalations & discharge windows." : role === "hospital_clinician" ? `Assigned patients inside ${state.user.hospital_name || "hospital"}` : "Direct clinician workspace — onboard, review & discharge patients.";
+      const hp = document.getElementById("hospitalBadgePill");
+      if (state.user.hospital_name && role !== "direct_clinician") { hp.textContent = state.user.hospital_name; hp.classList.remove("hidden"); } else hp.classList.add("hidden");
+      if (isAdmin) await loadHospitalOverview();
+      await Promise.all([loadClinicianAlerts(), loadClinicianPatients()]);
+    }
+
+    async function loadHospitalOverview() {
+      const data = await apiFetch("/api/hospital/overview"); state.hospitalOverview = data;
+      document.getElementById("hospitalStatsGrid").innerHTML = [
+        ["Active Clinicians", `${data.stats.active_clinicians} / ${data.stats.total_clinicians}`],
+        ["Monitored Patients", data.stats.total_patients], ["Open Alerts", data.stats.open_alerts], ["High-Risk Open", data.stats.high_risk_open_alerts],
+      ].map(([l, v]) => `<div class="bg-white border border-slate-200 rounded-2xl p-4"><div class="text-xs text-slate-500">${escapeHtml(l)}</div><div class="text-2xl font-bold mt-1">${escapeHtml(v)}</div></div>`).join("");
+      const activeDocs = data.clinicians.filter((c) => c.is_active);
+      document.getElementById("apClinician").innerHTML = `<option value="">Assign Later</option>` + activeDocs.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.full_name)}</option>`).join("");
+      const fSel = document.getElementById("alertClinicianFilter"), cur = fSel.value;
+      fSel.innerHTML = `<option value="">All Clinicians</option>` + data.clinicians.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.full_name)}</option>`).join(""); fSel.value = cur;
+      document.getElementById("hospitalCliniciansList").innerHTML = data.clinicians.map((c) => `<div class="p-2.5 rounded-xl border border-slate-200 flex items-center justify-between gap-2 text-xs">
+        <div class="min-w-0"><div class="font-semibold truncate">${escapeHtml(c.full_name)} <span class="px-1.5 py-0.5 rounded-full text-[10px] ${c.is_active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}">${c.is_active ? "ACTIVE" : "DISABLED"}</span></div><div class="text-slate-500">${c.patient_count} pts · ${c.open_alert_count} alerts</div></div>
+        <button onclick="toggleClinicianActive('${escapeHtml(c.id)}', ${!c.is_active})" class="px-2.5 py-1 rounded border text-xs font-semibold ${c.is_active ? "border-rose-200 text-rose-700" : "border-emerald-200 text-emerald-700"}">${c.is_active ? "Disable" : "Enable"}</button></div>`).join("") || `<div class="text-xs text-slate-500">No clinicians yet.</div>`;
+      document.getElementById("hospitalPatientsTable").innerHTML = data.patients.map((p) => `<div class="p-2.5 rounded-xl border border-slate-200 flex items-center justify-between gap-2 text-xs">
+        <div class="min-w-0"><div class="font-semibold truncate">${escapeHtml(p.full_name)}</div><div class="text-slate-500">${p.open_alert_count} open alert(s)</div></div>
+        <select onchange="reassignPatient('${escapeHtml(p.id)}', this.value)" class="px-2 py-1 rounded border border-slate-300 bg-white text-xs"><option value="">Unassigned</option>${activeDocs.map((d) => `<option value="${escapeHtml(d.id)}" ${p.assigned_clinician_id === d.id ? "selected" : ""}>${escapeHtml(d.full_name)}</option>`).join("")}</select></div>`).join("") || `<div class="text-xs text-slate-500">No patients yet.</div>`;
+    }
+
+    function openAddPatientModal() {
+      ["apName", "apEmail", "apAllergies", "apHomeMeds", "apConditions", "apGuardName", "apGuardRel", "apGuardContact"].forEach((id) => document.getElementById(id).value = "");
+      document.getElementById("apLanguage").value = "English"; document.getElementById("apError").classList.add("hidden");
+      document.getElementById("addPatientModal").classList.remove("hidden");
+    }
+    function closeAddPatientModal() { document.getElementById("addPatientModal").classList.add("hidden"); }
+
+    function showInviteBanner(patient, code, titleText) {
+      document.getElementById("newInviteTitle").textContent = titleText;
+      document.getElementById("newInviteCodeText").textContent = code;
+      document.getElementById("newInviteQrImg").src = `/api/clinician/patients/${encodeURIComponent(patient.id)}/invite-qr.svg?t=${Date.now()}`;
+      document.getElementById("newInviteBanner").classList.remove("hidden");
+    }
+
+    async function submitAddPatientModal(e) {
+      e.preventDefault();
+      const draftNow = Boolean(state.draftAfterAddPatient);
+      state.draftAfterAddPatient = false;
+      try {
+        const res = await apiFetch("/api/clinician/patients", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            full_name: document.getElementById("apName").value,
+            email: document.getElementById("apEmail").value.trim() || null,
+            preferred_language: document.getElementById("apLanguage").value,
+            clinician_id: state.user.role === "hospital_admin" ? (document.getElementById("apClinician").value || null) : null,
+            allergies: parseCsvList(document.getElementById("apAllergies").value),
+            home_medications: parseCsvList(document.getElementById("apHomeMeds").value),
+            chronic_conditions: parseCsvList(document.getElementById("apConditions").value),
+            guardian_name: document.getElementById("apGuardName").value.trim() || null,
+            guardian_relationship: document.getElementById("apGuardRel").value.trim() || null,
+            guardian_contact: document.getElementById("apGuardContact").value.trim() || null,
+          }),
+        });
+        closeAddPatientModal();
+        showInviteBanner(res.patient, res.invite_code, `${res.patient.full_name} added (${res.patient.preferred_language})!`);
+        await refreshRoleDashboard();
+        if (draftNow) openDocDischargeModal(res.patient.id, res.patient.full_name, res.patient.preferred_language || "English");
+      } catch (err) { const el = document.getElementById("apError"); el.textContent = err.message; el.classList.remove("hidden"); }
+    }
+
+    async function regenerateCode(id) {
+      try {
+        const res = await apiFetch(`/api/clinician/patients/${id}/regenerate-code`, { method: "POST" });
+        showInviteBanner(res.patient, res.invite_code, `New code for ${res.patient.full_name} (old code invalidated).`);
+        await refreshRoleDashboard();
+      } catch (err) { showBanner(err.message, "error"); }
+    }
+    async function createHospitalClinician(e) {
+      e.preventDefault();
+      try {
+        await apiFetch("/api/hospital/clinicians", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ full_name: document.getElementById("newDocName").value, email: document.getElementById("newDocEmail").value, password: document.getElementById("newDocPassword").value }) });
+        ["newDocName", "newDocEmail", "newDocPassword"].forEach((id) => document.getElementById(id).value = "");
+        await loadHospitalOverview();
+      } catch (err) { showBanner(err.message, "error"); }
+    }
+    async function toggleClinicianActive(id, isActive) { await apiFetch(`/api/hospital/clinicians/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ is_active: isActive }) }); await loadHospitalOverview(); }
+    async function reassignPatient(pid, cid) { if (!cid) return; await apiFetch(`/api/hospital/patients/${pid}/assign`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clinician_id: cid, reroute_open_alerts: true }) }); await refreshRoleDashboard(); }
+
+    async function loadClinicianAlerts() {
+      const p = new URLSearchParams();
+      if (document.getElementById("alertRiskFilter").value) p.set("risk_level", document.getElementById("alertRiskFilter").value);
+      if (document.getElementById("alertClinicianFilter").value) p.set("clinician_id", document.getElementById("alertClinicianFilter").value);
+      const data = await apiFetch(`/api/clinician/alerts?${p.toString()}`);
+      const list = document.getElementById("clinicianAlertsList");
+      if (!data.alerts.length) { list.innerHTML = `<div class="text-xs text-slate-500 p-4 rounded-xl bg-slate-50 border border-slate-200">No risk alerts in this queue yet.</div>`; return; }
+      const activeDocs = (state.hospitalOverview?.clinicians || []).filter((c) => c.is_active);
+      const tierCls = { P1_CRITICAL: "bg-rose-600 text-white border-rose-700", P2_URGENT: "bg-amber-100 text-amber-900 border-amber-300", P3_FOLLOWUP: "bg-teal-50 text-teal-800 border-teal-200" };
+      list.innerHTML = data.alerts.map((a) => `
+        <div class="p-4 rounded-xl border ${a.sla_overdue ? "border-rose-400 bg-rose-50/30" : a.status === "OPEN" ? "border-slate-300 bg-white" : a.status === "STABILIZED_FOLLOWUP" ? "border-teal-300 bg-teal-50/30" : "border-slate-200 bg-slate-50"} space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-[11px] font-bold px-2 py-0.5 rounded-full border ${tierCls[a.priority_tier] || tierCls.P2_URGENT}">Score ${escapeHtml(a.severity_score ?? 50)}/100 · ${escapeHtml(String(a.priority_tier || "P2_URGENT").replace("_", " "))}</span>
+              <span class="text-xs font-bold px-2 py-0.5 rounded-full border ${a.risk_level === "HIGH" ? "bg-rose-100 text-rose-800 border-rose-200" : "bg-amber-100 text-amber-800 border-amber-200"}">${escapeHtml(a.risk_level)}</span>
+              ${a.sla_overdue ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-600 text-white animate-pulse">SLA OVERDUE — NEEDS COVERAGE</span>` : ""}
+              <span class="text-sm font-bold">${escapeHtml(a.patient_name)}</span>
+              <span class="text-xs text-slate-500">${a.day_number === 0 ? "48h Post-Discharge Ping-Back" : `Day ${a.day_number}`}${a.had_image ? " · Photo" : ""}${a.needs_doctor_followup ? ` · ${a.age_minutes || 0}m open` : ""}</span>
+            </div>
+            <div class="flex items-center gap-2">
+              ${a.needs_doctor_followup && state.user.role === "hospital_admin" && activeDocs.length ? `<select onchange="reassignPatient('${escapeHtml(a.patient_id)}', this.value)" class="px-2 py-0.5 rounded border border-rose-300 bg-white text-[11px]"><option value="">Reassign On-Call…</option>${activeDocs.map((d) => `<option value="${escapeHtml(d.id)}" ${a.clinician_id === d.id ? "selected" : ""}>${escapeHtml(d.full_name)}</option>`).join("")}</select>` : ""}
+              <span class="text-xs font-bold px-2 py-0.5 rounded-full ${a.status === "OPEN" ? "bg-rose-50 text-rose-700" : a.status === "STABILIZED_FOLLOWUP" ? "bg-teal-100 text-teal-900 border border-teal-300" : "bg-emerald-50 text-emerald-700"}">${a.status === "STABILIZED_FOLLOWUP" ? "STABILIZED · DOCTOR FOLLOW-UP NEEDED" : escapeHtml(a.status)}</span>
+            </div>
+          </div>
+          ${(a.severity_factors || []).length ? `<div class="flex flex-wrap gap-1">${a.severity_factors.map((f) => `<span class="text-[10px] font-medium px-2 py-0.5 rounded-full ${Number(f.points) < 0 ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-700"} border border-slate-200">${escapeHtml(f.factor)} (${Number(f.points) >= 0 ? "+" : ""}${escapeHtml(f.points)})</span>`).join("")}</div>` : ""}
+          <p class="text-sm text-slate-800">${escapeHtml(a.sbar_summary)}</p>
+          <div class="flex flex-wrap gap-1.5">${(a.detected_signals || []).map((s) => `<span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">${escapeHtml(s)}</span>`).join("")}</div>
+          ${(a.hourly_updates || []).length ? `
+            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5 text-xs">
+              <div class="font-bold text-amber-900">Live Patient Hourly Trend (${a.hourly_updates.length} ${a.hourly_updates.length === 1 ? "update" : "updates"})</div>
+              <div class="space-y-1">
+                ${a.hourly_updates.map((u) => {
+                  const tCls = { BETTER: "bg-emerald-100 text-emerald-800", SAME: "bg-amber-200 text-amber-900", WORSE: "bg-rose-100 text-rose-800" };
+                  const meta = [u.temperature ? `Temp ${u.temperature}` : "", u.pain_level !== null && u.pain_level !== undefined ? `Pain ${u.pain_level}/10` : ""].filter(Boolean).join(" · ");
+                  return `<div class="flex flex-wrap items-center gap-1.5 bg-white border ${u.emergency_warning ? "border-rose-400" : "border-amber-200"} rounded-lg px-2.5 py-1.5">
+                    <span class="font-bold">Hr ${escapeHtml(u.hour_index)}</span>
+                    <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full ${tCls[u.trend] || tCls.SAME}">${escapeHtml(u.trend)}</span>
+                    ${u.emergency_warning ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-rose-600 text-white">EMERGENCY</span>` : ""}
+                    ${meta ? `<span class="text-[11px] text-slate-600">${escapeHtml(meta)}</span>` : ""}
+                    <span class="text-slate-800">${escapeHtml(u.status_note)}</span>
+                  </div>`;
+                }).join("")}
+              </div>
+            </div>` : ""}
+          <details class="text-xs"><summary class="cursor-pointer font-semibold text-teal-700">View HL7 FHIR R4 Bundle JSON</summary><pre class="fhir-json mt-2 p-3 rounded-lg bg-slate-900 text-emerald-200 text-[11px]">${escapeHtml(JSON.stringify(a.fhir_bundle, null, 2))}</pre></details>
+          ${a.status !== "ACKNOWLEDGED" ? `
+            <form onsubmit="ackAlert(event, '${escapeHtml(a.id)}', '${escapeHtml(a.patient_id)}', '${escapeHtml(a.patient_name)}')" class="pt-2 border-t border-slate-100 space-y-2">
+              <div class="flex flex-wrap gap-1.5">${QUICK_REPLY_CHIPS.map((c) => `<button type="button" onclick="applyQuickReply('${escapeHtml(a.id)}', '${escapeHtml(c)}')" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 hover:bg-teal-50 hover:text-teal-800 border border-slate-200">${escapeHtml(c)}</button>`).join("")}</div>
+              <div class="flex flex-col sm:flex-row gap-2">
+                <input id="ackNote_${escapeHtml(a.id)}" type="text" placeholder="Clinical guidance / medication update note..." class="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 text-xs" />
+                <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-teal-600 text-white text-xs font-semibold">Acknowledge</button>
+              </div>
+              <label class="flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer">
+                <input id="ackDraft_${escapeHtml(a.id)}" type="checkbox" checked class="accent-teal-600" />
+                <span>Auto-draft updated Care Plan for my review (1 AI credit if patient has an active plan)</span>
+              </label>
+            </form>` : `<div class="text-xs text-emerald-800 pt-2 border-t border-slate-200">Acknowledged by <strong>${escapeHtml(a.acknowledged_by_name || "")}</strong>: ${escapeHtml(a.ack_note || "Reviewed")}</div>`}
+        </div>`).join("");
+    }
+
+    async function ackAlert(e, alertId, patientId, patientName) {
+      e.preventDefault();
+      const note = document.getElementById(`ackNote_${alertId}`).value;
+      const draftUpdated = document.getElementById(`ackDraft_${alertId}`).checked;
+      try {
+        const res = await apiFetch(`/api/clinician/alerts/${alertId}/acknowledge`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ note, draft_updated_plan: draftUpdated }),
+        });
+        if (res.usage) handleUsageUpdate(res.usage);
+        await refreshRoleDashboard();
+        if (res.draft_care_plan) {
+          showBanner(`Alert acknowledged & revised Care Plan Draft v${res.draft_care_plan.version_number} created for review.`, "success");
+          openReviewModal(patientId, res.draft_care_plan, patientName);
+        } else {
+          showBanner("Alert acknowledged.", "success");
+        }
+      } catch (err) { handleAiError(err); }
+    }
+
+    function applyQuickReply(alertId, text) {
+      const el = document.getElementById(`ackNote_${alertId}`);
+      if (el) { el.value = text; el.focus(); }
+    }
+    function setRosterFilter(filterKey) {
+      state.rosterFilter = filterKey;
+      renderClinicianPatients();
+    }
+    async function loadClinicianPatients() {
+      const data = await apiFetch("/api/clinician/patients");
+      state.allClinicianPatients = data.patients || [];
+      renderClinicianPatients();
+    }
+    function renderClinicianPatients() {
+      const all = state.allClinicianPatients || [];
+      const filters = [
+        ["all", "All", all.length],
+        ["watch", "Active Watch", all.filter((p) => p.has_active_watch).length],
+        ["draft", "Draft Ready", all.filter((p) => p.has_draft_plan).length],
+        ["pending", "Pending", all.filter((p) => p.account_status === "PENDING").length],
+        ["silent", "Silent / Overdue", all.filter((p) => p.is_silent_overdue).length],
+        ["discharged", "Discharged", all.filter((p) => p.episode_status === "DISCHARGED").length],
+      ];
+      document.getElementById("rosterFilterPills").innerHTML = filters.map(([k, label, cnt]) =>
+        `<button type="button" onclick="setRosterFilter('${k}')" class="px-2.5 py-1 rounded-full border font-semibold ${state.rosterFilter === k ? "bg-teal-600 text-white border-teal-700" : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"}">${escapeHtml(label)} (${cnt})</button>`
+      ).join("");
+      const filtered = all.filter((p) => {
+        if (state.rosterFilter === "watch") return p.has_active_watch;
+        if (state.rosterFilter === "draft") return p.has_draft_plan;
+        if (state.rosterFilter === "pending") return p.account_status === "PENDING";
+        if (state.rosterFilter === "silent") return p.is_silent_overdue;
+        if (state.rosterFilter === "discharged") return p.episode_status === "DISCHARGED";
+        return true;
+      });
+      const list = document.getElementById("clinicianPatientsList");
+      if (!filtered.length) { list.innerHTML = `<div class="text-xs text-slate-500">No patients match this filter.</div>`; return; }
+      list.innerHTML = filtered.map((p) => {
+        const sp = p.safety_profile || {};
+        const isPending = p.account_status === "PENDING", isDischarged = p.episode_status === "DISCHARGED";
+        return `<div class="p-4 rounded-xl border border-slate-200 bg-slate-50 flex flex-col justify-between gap-3">
+          <div class="space-y-1.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="font-semibold text-sm text-slate-900">${escapeHtml(p.full_name)}</div>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 border ${isDischarged ? "bg-emerald-50 text-emerald-700 border-emerald-200" : isPending ? "bg-amber-50 text-amber-800 border-amber-200" : "bg-teal-50 text-teal-800 border-teal-200"}">${isDischarged ? "DISCHARGED" : isPending ? "PENDING" : "MONITORING"}</span>
+            </div>
+            <div class="flex flex-wrap gap-1 text-[10px]">
+              <span class="px-1.5 py-0.5 rounded bg-white border border-slate-200">${escapeHtml(p.preferred_language || "English")}</span>
+              ${(sp.allergies || []).length ? `<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-bold border border-rose-200">Allergy: ${escapeHtml(sp.allergies.join(", "))}</span>` : ""}
+              ${p.teach_back_completed_at ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">Plan Understood &#10003;</span>` : ""}
+              ${p.med_pickup_status === "ISSUE" ? `<span class="px-1.5 py-0.5 rounded bg-rose-600 text-white font-bold">Meds Issue</span>` : ""}
+              ${p.is_silent_overdue ? `<span class="px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 font-bold">Silent &gt;48h</span>` : ""}
+              ${p.pending_lab_count ? `<span class="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 font-bold">${p.pending_lab_count} Pending Labs</span>` : ""}
+              ${p.has_active_watch ? `<span class="px-1.5 py-0.5 rounded bg-amber-500 text-white font-bold">Hourly Watch</span>` : ""}
+            </div>
+            ${isPending && p.invite_code ? `<div class="flex items-center gap-2 bg-white border border-amber-200 rounded-lg p-2 text-xs">
+              <img src="/api/clinician/patients/${encodeURIComponent(p.id)}/invite-qr.svg" class="w-12 h-12 rounded border border-amber-100 shrink-0" alt="QR" />
+              <div class="min-w-0 flex-1 space-y-1">
+                <div class="font-mono font-bold text-amber-900 truncate">${escapeHtml(p.invite_code)}</div>
+                <div class="flex flex-wrap gap-2">
+                  <button type="button" onclick="copyText('${escapeHtml(p.invite_code)}')" class="text-[11px] font-semibold text-teal-700">Copy</button>
+                  <button type="button" onclick="copyWhatsAppInvite('${escapeHtml(p.invite_code)}')" class="text-[11px] font-semibold text-emerald-700">WhatsApp</button>
+                  <button type="button" onclick="regenerateCode('${escapeHtml(p.id)}')" class="text-[11px] font-semibold text-amber-800">Regen</button>
+                </div>
+              </div>
+            </div>` : ""}
+            ${p.has_draft_plan ? `<div class="text-[11px] font-bold text-amber-800 bg-amber-100 border border-amber-200 rounded px-2 py-0.5">DRAFT READY TO REVIEW</div>` : ""}
+            <div class="text-xs text-slate-700">${p.diagnosis_plain ? `Plan v${p.published_version || 1}: <strong>${escapeHtml(p.diagnosis_plain)}</strong>` : "No published care plan yet"}</div>
+          </div>
+          <div class="grid grid-cols-2 gap-1.5 text-xs">
+            ${p.has_draft_plan ? `<button onclick="openDraftFromPatient('${escapeHtml(p.id)}')" class="col-span-2 py-1.5 rounded-lg bg-amber-500 text-white font-semibold">Review &amp; Publish Draft</button>` : ""}
+            <button onclick="openDocDischargeModal('${escapeHtml(p.id)}', '${escapeHtml(p.full_name)}', '${escapeHtml(p.preferred_language || "English")}')" class="py-1.5 rounded-lg bg-teal-600 text-white font-semibold">${p.diagnosis_plain ? "Revise Plan" : "Draft Plan"}</button>
+            <button onclick="openMonitorModal('${escapeHtml(p.id)}')" class="py-1.5 rounded-lg bg-white border border-slate-300 font-semibold">Monitor</button>
+            <button onclick="openHandoffModal('${escapeHtml(p.id)}')" class="col-span-2 py-1.5 rounded-lg bg-slate-900 text-white font-semibold">Live Recovery Card</button>
+          </div></div>`;
+      }).join("");
+    }
+
+    // Discharge Drafting Modal
+    function openDocDischargeModal(pid, name, lang = "English") {
+      state.docDischargePatientId = pid;
+      document.getElementById("docDischargePatientLabel").textContent = `Patient: ${name} (auto-checks against allergies & home meds)`;
+      document.getElementById("docDischargeLang").value = lang;
+      document.getElementById("docDischargeText").value = ""; document.getElementById("docDischargeFile").value = "";
+      document.getElementById("docDischargeError").classList.add("hidden");
+      document.getElementById("docDischargeModal").classList.remove("hidden");
+    }
+    function closeDocDischargeModal() { document.getElementById("docDischargeModal").classList.add("hidden"); }
+    async function submitClinicianDischarge(e) {
+      e.preventDefault();
+      const btn = document.getElementById("docDischargeBtn"), errEl = document.getElementById("docDischargeError");
+      errEl.classList.add("hidden"); btn.disabled = true; btn.textContent = "Checking Safety…";
+      try {
+        const form = new FormData();
+        form.append("discharge_note", document.getElementById("docDischargeText").value);
+        form.append("preferred_language", document.getElementById("docDischargeLang").value);
+        const f = document.getElementById("docDischargeFile").files?.[0]; if (f) form.append("file", f);
+        const pid = state.docDischargePatientId;
+        const res = await apiFetch(`/api/clinician/patients/${pid}/discharge`, { method: "POST", body: form });
+        closeDocDischargeModal(); handleUsageUpdate(res.usage); await loadClinicianPatients();
+        openReviewModal(pid, res.care_plan);
+      } catch (err) { errEl.textContent = err.message; errEl.classList.remove("hidden"); handleAiError(err); }
+      finally { btn.disabled = false; btn.textContent = "Generate Draft & Check Safety"; }
+    }
+
+    // Safety-Gated Draft Review Modal
+    async function openDraftFromPatient(pid) {
+      const d = await apiFetch(`/api/clinician/patients/${pid}`);
+      if (d.draft_care_plan) openReviewModal(pid, d.draft_care_plan, d.patient.full_name);
+    }
+    function openReviewModal(patientId, plan, patientName = "") {
+      const s = plan.structured || {};
+      const warnings = s.safety_warnings || [];
+      const hasCritical = warnings.some((w) => String(w.severity || "").toUpperCase() === "CRITICAL");
+      state.reviewCtx = { patientId, planId: plan.id, safetyWarnings: warnings, hasCritical };
+      document.getElementById("reviewVersionLabel").textContent = `Version v${plan.version_number || 1}`;
+      document.getElementById("reviewPatientSubtitle").textContent = patientName ? `Patient: ${patientName}` : "Review safety alerts & medications before publishing.";
+      document.getElementById("revDiagnosis").value = s.diagnosis_plain || "";
+      document.getElementById("revLanguage").value = plan.preferred_language || "English";
+      document.getElementById("revSummary").value = s.patient_summary || "";
+      document.getElementById("revCareSteps").value = (s.daily_care_steps || []).join("\n");
+      document.getElementById("revDietActivity").value = (s.diet_and_activity || []).join("\n");
+      document.getElementById("revRedFlags").value = (s.red_flag_symptoms || []).join("\n");
+      document.getElementById("revFollowUp").value = s.follow_up_notes || "";
+      document.getElementById("revSafetyAckCheck").checked = false;
+      document.getElementById("revSafetyAckNote").value = "";
+      document.getElementById("reviewError").classList.add("hidden");
+
+      const wBox = document.getElementById("revSafetyWarningsBox");
+      if (!warnings.length) {
+        wBox.innerHTML = `<div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-semibold">Safety Check: No allergy conflicts or drug interactions flagged against the patient's profile.</div>`;
+      } else {
+        wBox.innerHTML = warnings.map((w) => {
+          const crit = String(w.severity).toUpperCase() === "CRITICAL";
+          return `<div class="p-3 rounded-xl border text-xs ${crit ? "bg-rose-50 border-rose-300 text-rose-900" : "bg-amber-50 border-amber-200 text-amber-900"}">
+            <div class="font-bold">${escapeHtml(w.severity)} · ${escapeHtml(w.category)} — ${escapeHtml(w.title)}</div>
+            <div class="mt-0.5">${escapeHtml(w.detail)}</div>
+            <div class="mt-1 font-semibold">Action: ${escapeHtml(w.recommended_action)}</div></div>`;
+        }).join("");
+      }
+      document.getElementById("revSafetyAckBox").classList.toggle("hidden", !hasCritical);
+
+      const cont = document.getElementById("revMedsContainer"); cont.innerHTML = "";
+      (s.medications || []).forEach((m) => addReviewMedRow(m));
+      if (!(s.medications || []).length) addReviewMedRow();
+      document.getElementById("reviewDraftModal").classList.remove("hidden");
+    }
+    function addReviewMedRow(m = { name: "", dosage: "", schedule: "", plain_instructions: "" }) {
+      const row = document.createElement("div");
+      row.className = "rev-med-row p-2 rounded-lg border border-slate-200 bg-slate-50 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center";
+      row.innerHTML = `<input class="med-name sm:col-span-3 px-2 py-1.5 rounded border bg-white text-xs" placeholder="Med" value="${escapeHtml(m.name)}" />
+        <input class="med-dosage sm:col-span-2 px-2 py-1.5 rounded border bg-white text-xs" placeholder="Dose" value="${escapeHtml(m.dosage)}" />
+        <input class="med-schedule sm:col-span-3 px-2 py-1.5 rounded border bg-white text-xs" placeholder="Schedule" value="${escapeHtml(m.schedule)}" />
+        <input class="med-instr sm:col-span-3 px-2 py-1.5 rounded border bg-white text-xs" placeholder="Instructions" value="${escapeHtml(m.plain_instructions)}" />
+        <button type="button" onclick="this.closest('.rev-med-row').remove()" class="sm:col-span-1 text-rose-600 font-bold text-xs">X</button>`;
+      document.getElementById("revMedsContainer").appendChild(row);
+    }
+    function closeReviewModal() { document.getElementById("reviewDraftModal").classList.add("hidden"); }
+    function splitLines(id) { return document.getElementById(id).value.split("\n").map((s) => s.trim()).filter(Boolean); }
+
+    async function submitApproveCarePlan(e) {
+      e.preventDefault();
+      const errEl = document.getElementById("reviewError"); errEl.classList.add("hidden");
+      const ackChecked = document.getElementById("revSafetyAckCheck").checked;
+      if (state.reviewCtx.hasCritical && !ackChecked) {
+        errEl.textContent = "Please check the Safety Acknowledgment box after reviewing all CRITICAL warnings.";
+        errEl.classList.remove("hidden"); return;
+      }
+      const meds = Array.from(document.querySelectorAll(".rev-med-row")).map((r) => ({
+        name: r.querySelector(".med-name").value.trim(), dosage: r.querySelector(".med-dosage").value.trim(),
+        schedule: r.querySelector(".med-schedule").value.trim(), plain_instructions: r.querySelector(".med-instr").value.trim(),
+      })).filter((m) => m.name);
+      try {
+        await apiFetch(`/api/clinician/patients/${state.reviewCtx.patientId}/care-plans/${state.reviewCtx.planId}/approve`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            preferred_language: document.getElementById("revLanguage").value,
+            safety_acknowledged: ackChecked,
+            safety_ack_note: document.getElementById("revSafetyAckNote").value.trim(),
+            structured: {
+              diagnosis_plain: document.getElementById("revDiagnosis").value.trim(),
+              patient_summary: document.getElementById("revSummary").value.trim(),
+              medications: meds, daily_care_steps: splitLines("revCareSteps"),
+              diet_and_activity: splitLines("revDietActivity"), red_flag_symptoms: splitLines("revRedFlags"),
+              follow_up_notes: document.getElementById("revFollowUp").value.trim(),
+              safety_warnings: state.reviewCtx.safetyWarnings,
+            },
+          }),
+        });
+        closeReviewModal();
+        showBanner("Care plan published & Patient/Guardian reminders scheduled!", "success");
+        await refreshRoleDashboard();
+      } catch (err) { errEl.textContent = err.message; errEl.classList.remove("hidden"); }
+    }
+
+    // Monitor, Reminders & Complete Discharge Modal
+    async function openMonitorModal(pid) {
+      document.getElementById("monitorPatientModal").classList.remove("hidden");
+      const d = await apiFetch(`/api/clinician/patients/${pid}`);
+      const p = d.patient, sp = p.safety_profile || {};
+      document.getElementById("monitorPatientTitle").textContent = p.full_name;
+      document.getElementById("monitorPatientMeta").textContent = `${p.episode_status} · ${p.preferred_language} · ${p.email || "Email pending"}`;
+
+      const parts = [];
+      parts.push(`<div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex flex-wrap gap-1.5">
+          ${(sp.allergies || []).length ? sp.allergies.map((a) => `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold">Allergy: ${escapeHtml(a)}</span>`).join("") : `<span class="text-slate-500">No allergies</span>`}
+          ${(sp.home_medications || []).length ? `<span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800">Home Meds: ${escapeHtml(sp.home_medications.join(", "))}</span>` : ""}
+          ${sp.guardian_name ? `<span class="px-2 py-0.5 rounded-full bg-teal-50 text-teal-800">Guardian: ${escapeHtml(sp.guardian_name)} (${escapeHtml(sp.guardian_contact || "")})</span>` : ""}
+        </div>
+        <button onclick='openSafetyProfileModal("clinician", ${JSON.stringify(pid)}, ${JSON.stringify(sp)})' class="px-2.5 py-1 rounded border border-slate-300 bg-white font-semibold">Edit Safety Profile</button>
+      </div>`);
+
+      if (d.draft_care_plan) {
+        parts.push(`<div class="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between text-xs">
+          <strong>Draft v${d.draft_care_plan.version_number} awaiting approval</strong>
+          <button onclick="closeMonitorModal(); openDraftFromPatient('${escapeHtml(pid)}')" class="px-3 py-1 rounded bg-amber-500 text-white font-semibold">Review &amp; Publish</button></div>`);
+      }
+
+      if (p.episode_status === "MONITORING" && d.care_plan) {
+        parts.push(`<form onsubmit="completeDischarge(event, '${escapeHtml(pid)}')" class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2 text-xs">
+          <div class="font-bold text-emerald-900">Results looking good? Stop monitoring &amp; discharge patient (keeps 48h patient ping-back window open).</div>
+          <div class="flex gap-2">
+            <input id="dischargeSummaryInput" type="text" placeholder="Closing discharge note (e.g., Recovery on track; routine follow-up in 1 month)" class="flex-1 px-3 py-1.5 rounded border border-emerald-300 bg-white" />
+            <button type="submit" class="px-3 py-1.5 rounded bg-emerald-700 text-white font-semibold shrink-0">Complete &amp; Discharge</button>
+          </div></form>`);
+      } else if (p.episode_status === "DISCHARGED") {
+        parts.push(`<div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900"><strong>DISCHARGED</strong> — ${escapeHtml(p.discharge_summary_note || "")}. 48h ping-back open until ${escapeHtml(p.reopen_until || "")}.</div>`);
+      }
+
+      parts.push(`<div><h4 class="text-xs font-bold uppercase text-slate-500 mb-2">Patient &amp; Guardian Follow-Up Reminders (${(d.reminders || []).length})</h4>
+        <div class="space-y-1.5 max-h-48 overflow-y-auto text-xs">${(d.reminders || []).map((r) => `
+          <div class="px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+            <div><span class="font-bold ${r.recipient_type === "GUARDIAN" ? "text-indigo-700" : "text-teal-700"}">[${escapeHtml(r.recipient_type)}]</span> <strong>${escapeHtml(r.title)}</strong><div class="text-slate-500">${escapeHtml(r.recipient_label)}</div></div>
+            ${r.status === "SCHEDULED" ? `<button onclick="sendReminder('${escapeHtml(pid)}', '${escapeHtml(r.id)}')" class="px-2.5 py-1 rounded bg-slate-900 text-white text-[11px] font-semibold shrink-0">Send Reminder</button>` : `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${r.status === "SENT" ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-600"}">${escapeHtml(r.status)}</span>`}
+          </div>`).join("") || `<div class="text-slate-500">No reminders scheduled yet.</div>`}</div></div>`);
+
+      parts.push(`<div class="p-3.5 rounded-xl bg-teal-50/60 border border-teal-200 space-y-2 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="font-bold text-teal-900">AI Pre-Visit Clinical Brief</div>
+          <button id="genBriefBtn" type="button" onclick="generateClinicalBrief('${escapeHtml(pid)}')" class="px-3 py-1 rounded-lg bg-teal-700 hover:bg-teal-800 text-white font-semibold">Generate Brief (1 Credit)</button>
+        </div>
+        <div id="clinicalBriefBox" class="text-slate-700">Click Generate Brief for a 10-second synthesis of adherence, hourly trends, unresolved alerts &amp; pending labs.</div>
+      </div>`);
+
+      parts.push(`<div class="space-y-1.5"><h4 class="text-xs font-bold uppercase text-slate-500">Pain / Risk Trajectory</h4>${buildVitalsSparklineSvg(d.checkins || [], d.alerts || [])}</div>`);
+
+      if ((d.pending_labs || []).length) {
+        parts.push(`<div><h4 class="text-xs font-bold uppercase text-slate-500 mb-2">Pending Labs &amp; Follow-Up Tests (${d.pending_labs.length})</h4>
+          <div class="space-y-1.5 text-xs">${d.pending_labs.map((l) => `
+            <div class="p-2.5 rounded-lg border border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+              <div><strong>${escapeHtml(l.name)}</strong> (${escapeHtml(l.due_window)})<div class="text-slate-600">${escapeHtml(l.purpose)}${l.result_note ? ` · Note: ${escapeHtml(l.result_note)}` : ""}</div></div>
+              ${l.status !== "REVIEWED" ? `<div class="flex items-center gap-1.5"><input id="labNote_${escapeHtml(l.id)}" type="text" placeholder="Result note" class="px-2 py-1 rounded border bg-white text-[11px] w-32" /><button onclick="markLabReviewed('${escapeHtml(pid)}', '${escapeHtml(l.id)}')" class="px-2 py-1 rounded bg-emerald-700 text-white text-[11px] font-semibold">Mark Reviewed</button></div>` : `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">REVIEWED</span>`}
+            </div>`).join("")}</div></div>`);
+      }
+
+      if ((d.med_safety_checks || []).length) {
+        parts.push(`<div><h4 class="text-xs font-bold uppercase text-slate-500 mb-2">Recent Pill-Bottle Safety Checks (${d.med_safety_checks.length})</h4>
+          <div class="space-y-1 text-xs">${d.med_safety_checks.slice(0, 6).map((c) => `
+            <div class="px-3 py-1.5 rounded-lg border border-slate-200 flex items-center justify-between gap-2">
+              <span><strong>${escapeHtml(c.identified_item)}</strong>${c.had_photo ? " · Photo" : ""}</span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${c.verdict === "DO_NOT_TAKE" ? "bg-rose-100 text-rose-800" : c.verdict === "CAUTION" ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-800"}">${escapeHtml(String(c.verdict).replace(/_/g, " "))}</span>
+            </div>`).join("")}</div></div>`);
+      }
+
+      parts.push(`<div><h4 class="text-xs font-bold uppercase text-slate-500 mb-2">Check-Ins (${(d.checkins || []).length})</h4>
+        ${(d.checkins || []).map((c) => `<div class="p-2.5 rounded-lg border border-slate-200 mb-1.5 text-xs"><div class="flex justify-between font-bold"><span>${c.day_number === 0 ? "48h Ping-Back" : `Day ${c.day_number}`}</span><span>${escapeHtml(c.risk_level)}</span></div><div>${escapeHtml(c.symptoms_text || "")}</div></div>`).join("") || `<div class="text-xs text-slate-500">No check-ins yet.</div>`}</div>`);
+
+      document.getElementById("monitorModalBody").innerHTML = parts.join("");
+    }
+    async function generateClinicalBrief(pid) {
+      const btn = document.getElementById("genBriefBtn"), box = document.getElementById("clinicalBriefBox");
+      btn.disabled = true; btn.textContent = "Synthesizing…";
+      try {
+        const res = await apiFetch(`/api/clinician/patients/${pid}/clinical-brief`, { method: "POST" });
+        handleUsageUpdate(res.usage);
+        const b = res.brief || {};
+        box.innerHTML = `<div class="bg-white rounded-xl border border-teal-200 p-3 space-y-2 text-xs">
+          <div><strong>Summary:</strong> ${escapeHtml(b.executive_summary || "")}</div>
+          <div><strong>Adherence:</strong> ${escapeHtml(b.adherence_assessment || "")}</div>
+          <div><strong>Trajectory:</strong> ${escapeHtml(b.symptom_and_vitals_trajectory || "")}</div>
+          ${(b.unresolved_risks_and_labs || []).length ? `<div><strong>Unresolved Risks &amp; Labs:</strong> ${escapeHtml(b.unresolved_risks_and_labs.join(" · "))}</div>` : ""}
+          ${(b.priority_clinician_actions || []).length ? `<div><strong>Top Actions:</strong><ul class="list-disc list-inside">${b.priority_clinician_actions.map((a) => `<li>${escapeHtml(a)}</li>`).join("")}</ul></div>` : ""}
+        </div>`;
+      } catch (err) { handleAiError(err); }
+      finally { btn.disabled = false; btn.textContent = "Regenerate Brief (1 Credit)"; }
+    }
+    async function markLabReviewed(pid, labId) {
+      const note = document.getElementById(`labNote_${labId}`)?.value || "";
+      await apiFetch(`/api/clinician/patients/${pid}/labs/${labId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "REVIEWED", result_note: note }) });
+      showBanner("Lab marked as REVIEWED.", "success");
+      await refreshRoleDashboard(); await openMonitorModal(pid);
+    }
+    function closeMonitorModal() { document.getElementById("monitorPatientModal").classList.add("hidden"); }
+
+    async function sendReminder(pid, rid) {
+      await apiFetch(`/api/clinician/patients/${pid}/reminders/${rid}/send`, { method: "POST" });
+      showBanner("Reminder marked as SENT (demo dispatch).", "success");
+      await openMonitorModal(pid);
+    }
+    async function completeDischarge(e, pid) {
+      e.preventDefault();
+      if (!confirm("Complete monitoring and discharge this patient? Pending reminders will be cancelled and a 48h patient ping-back window will open.")) return;
+      await apiFetch(`/api/clinician/patients/${pid}/complete-discharge`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ summary_note: document.getElementById("dischargeSummaryInput").value }),
+      });
+      showBanner("Patient discharged. 2-day safety ping-back window is now open.", "success");
+      await refreshRoleDashboard(); await openMonitorModal(pid);
+    }
+
+    // Safety Profile Modal (Patient or Clinician)
+    function openSafetyProfileModal(mode, pid = null, existing = null) {
+      state.safetyMode = mode; state.safetyTargetPatientId = pid;
+      const sp = existing || state.user?.safety_profile || {};
+      document.getElementById("spAllergies").value = (sp.allergies || []).join(", ");
+      document.getElementById("spHomeMeds").value = (sp.home_medications || []).join(", ");
+      document.getElementById("spConditions").value = (sp.chronic_conditions || []).join(", ");
+      document.getElementById("spGuardName").value = sp.guardian_name || "";
+      document.getElementById("spGuardRel").value = sp.guardian_relationship || "";
+      document.getElementById("spGuardContact").value = sp.guardian_contact || "";
+      document.getElementById("safetyProfileModal").classList.remove("hidden");
+    }
+    function closeSafetyProfileModal() { document.getElementById("safetyProfileModal").classList.add("hidden"); }
+    async function submitSafetyProfile(e) {
+      e.preventDefault();
+      const body = {
+        allergies: parseCsvList(document.getElementById("spAllergies").value),
+        home_medications: parseCsvList(document.getElementById("spHomeMeds").value),
+        chronic_conditions: parseCsvList(document.getElementById("spConditions").value),
+        guardian_name: document.getElementById("spGuardName").value.trim() || null,
+        guardian_relationship: document.getElementById("spGuardRel").value.trim() || null,
+        guardian_contact: document.getElementById("spGuardContact").value.trim() || null,
+      };
+      const url = state.safetyMode === "patient" ? "/api/patient/safety-profile" : `/api/clinician/patients/${state.safetyTargetPatientId}/safety-profile`;
+      const res = await apiFetch(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      closeSafetyProfileModal();
+      if (state.safetyMode === "patient") {
+        showBanner(res.notify_care_team ? "Safety profile updated! Your care team will cross-check future pulse checks against it." : "Safety profile confirmed!", "success");
+        await loadPatientDashboard();
+      } else {
+        showBanner("Patient safety profile updated.", "success");
+        await refreshRoleDashboard(); await openMonitorModal(state.safetyTargetPatientId);
+      }
+    }
+
+    // Live Recovery Card Modal (Printable Portable Handoff)
+    async function openHandoffModal(target) {
+      document.getElementById("handoffModal").classList.remove("hidden");
+      const area = document.getElementById("handoffPrintArea");
+      area.innerHTML = `<div class="text-xs text-slate-500">Generating Live Recovery Card…</div>`;
+      const url = target === "self" ? "/api/patient/handoff" : `/api/clinician/patients/${target}/handoff`;
+      const d = await apiFetch(url);
+      const p = d.patient, sp = d.safety_profile || {}, cp = d.active_care_plan?.structured;
+      area.innerHTML = `
+        <div class="border-b-2 border-slate-900 pb-3 flex justify-between items-start gap-4">
+          <div>
+            <div class="text-xs font-bold uppercase text-teal-700">Live Recovery Card · Post-Discharge Handoff</div>
+            <h1 class="text-2xl font-bold text-slate-900">${escapeHtml(p.full_name)}</h1>
+            <div class="text-xs text-slate-600">Status: <strong>${escapeHtml(p.episode_status)}</strong> · Care Team: ${escapeHtml([p.assigned_clinician_name, p.hospital_name].filter(Boolean).join(" / ") || "N/A")}</div>
+            ${sp.guardian_name || sp.guardian_contact ? `<div class="text-xs text-slate-600">Guardian: <strong>${escapeHtml(sp.guardian_name || "")}</strong> (${escapeHtml(sp.guardian_relationship || "Guardian")}) ${escapeHtml(sp.guardian_contact || "")}</div>` : ""}
+          </div>
+          <div class="text-right text-[11px] text-slate-500">Generated<br/>${escapeHtml(new Date(d.generated_at).toLocaleString())}</div>
+        </div>
+        <div class="p-3.5 rounded-xl bg-rose-50 border-2 border-rose-300">
+          <div class="text-xs font-bold uppercase text-rose-800">Allergies</div>
+          <div class="text-sm font-bold text-rose-900 mt-0.5">${(sp.allergies || []).length ? escapeHtml(sp.allergies.join(" · ")) : "No Known Allergies Documented"}</div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div class="p-3 rounded-xl border border-slate-200"><div class="font-bold uppercase text-slate-500 mb-1">Existing Home Meds</div><div>${(sp.home_medications || []).length ? escapeHtml(sp.home_medications.join(", ")) : "None documented"}</div></div>
+          <div class="p-3 rounded-xl border border-slate-200"><div class="font-bold uppercase text-slate-500 mb-1">Chronic Conditions</div><div>${(sp.chronic_conditions || []).length ? escapeHtml(sp.chronic_conditions.join(", ")) : "None documented"}</div></div>
+        </div>
+        ${cp ? `<div class="p-4 rounded-xl border border-teal-200 bg-teal-50/40 space-y-2 text-xs">
+          <div class="font-bold text-sm text-teal-900">Active Plan v${d.active_care_plan.version_number}: ${escapeHtml(cp.diagnosis_plain)} (${escapeHtml(d.active_care_plan.preferred_language)})</div>
+          <div>${escapeHtml(cp.patient_summary)}</div>
+          <div class="font-bold uppercase text-slate-600 pt-1">Medications &amp; Reconciliation</div>
+          <ul class="list-disc list-inside space-y-0.5">${(cp.medications || []).map((m) => `<li><strong>[${escapeHtml((m.reconciliation_action || "CONTINUE").replace("_", "/"))}] ${escapeHtml(m.name)}</strong> ${escapeHtml(m.dosage)} — ${escapeHtml(m.schedule)}</li>`).join("")}</ul>
+          ${(cp.avoid_otc_and_food || []).length ? `<div class="font-bold uppercase text-amber-800 pt-1">Avoid OTC / Food</div><div>${escapeHtml(cp.avoid_otc_and_food.join(" · "))}</div>` : ""}
+          <div class="font-bold uppercase text-rose-800 pt-1">Red Flags</div>
+          <div>${escapeHtml((cp.red_flag_symptoms || []).join(" · "))}</div>
+        </div>` : `<div class="text-xs text-slate-500">No published care plan yet.</div>`}
+        ${(d.pending_labs || []).length ? `<div class="text-xs"><div class="font-bold uppercase text-slate-500 mb-1">Pending Labs</div>${d.pending_labs.map((l) => `<div class="py-0.5">${escapeHtml(l.name)} — <strong>${escapeHtml(l.status)}</strong> (${escapeHtml(l.due_window)})</div>`).join("")}</div>` : ""}
+        <div class="space-y-1"><div class="text-xs font-bold uppercase text-slate-500">Pain / Risk Trajectory</div>${buildVitalsSparklineSvg(d.recent_checkins || [], d.alerts || [])}</div>
+        <div class="text-xs"><div class="font-bold uppercase text-slate-500 mb-1.5">Recent Symptom &amp; Risk Trend</div>
+          ${(d.recent_checkins || []).length ? d.recent_checkins.slice(0, 8).map((c) => `<div class="py-1 border-b border-slate-100 flex justify-between gap-2"><span><strong>${c.day_number === 0 ? "48h Ping" : `Day ${c.day_number}`}:</strong> ${escapeHtml(c.symptoms_text || "Routine")}</span><span class="font-bold">${escapeHtml(c.risk_level)}</span></div>`).join("") : `<div class="text-slate-500">No check-ins recorded yet.</div>`}
+        </div>`;
+    }
+    function closeHandoffModal() { document.getElementById("handoffModal").classList.add("hidden"); }
+
+    async function openHipaaModal() {
+      document.getElementById("hipaaModal").classList.remove("hidden");
+      const body = document.getElementById("hipaaModalBody");
+      body.innerHTML = `<div class="text-slate-500">Loading compliance safeguards &amp; audit logs…</div>`;
+      try {
+        const [st, logsRes] = await Promise.all([
+          apiFetch("/api/compliance/status"),
+          apiFetch("/api/compliance/audit-logs?limit=50"),
+        ]);
+        const activeHtml = (st.active_safeguards || []).map((s) =>
+          `<div class="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200"><div class="font-bold text-emerald-900">&#10003; ${escapeHtml(s.title)}</div><div class="text-emerald-800/90 mt-0.5">${escapeHtml(s.detail)}</div></div>`
+        ).join("");
+        const prodHtml = (st.production_prerequisites || []).map((p) => `<li>${escapeHtml(p)}</li>`).join("");
+        const logsHtml = (logsRes.logs || []).length
+          ? logsRes.logs.map((l) => `<tr class="border-b border-slate-100">
+              <td class="py-1.5 pr-2 font-mono text-[10px] text-slate-500 whitespace-nowrap">${escapeHtml(new Date(l.created_at).toLocaleString())}</td>
+              <td class="py-1.5 pr-2 font-semibold">${escapeHtml(l.action)}</td>
+              <td class="py-1.5 pr-2">${escapeHtml(l.actor_role)}</td>
+              <td class="py-1.5 pr-2 font-mono text-[10px]">${escapeHtml(l.resource_type)}${l.resource_id ? `/${escapeHtml(l.resource_id)}` : ""}</td>
+              <td class="py-1.5 font-mono text-[10px] text-slate-500">${escapeHtml((l.ip_hash || "").slice(0, 8))}</td>
+            </tr>`).join("")
+          : `<tr><td colspan="5" class="py-3 text-slate-500 text-center">No audit entries yet.</td></tr>`;
+        body.innerHTML = `
+          <div><h3 class="font-bold uppercase text-emerald-800 mb-2">Active Technical Safeguards</h3><div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${activeHtml}</div></div>
+          <div class="p-3 rounded-xl bg-amber-50 border border-amber-200"><div class="font-bold uppercase text-amber-900 mb-1">Production HIPAA Prerequisites (Before Real PHI)</div><ul class="list-disc list-inside text-amber-950 space-y-0.5">${prodHtml}</ul></div>
+          <div><h3 class="font-bold uppercase text-slate-600 mb-2">Recent PHI Access &amp; Action Audit Log (${(logsRes.logs || []).length})</h3>
+            <div class="overflow-x-auto border border-slate-200 rounded-xl p-2"><table class="w-full text-left"><thead><tr class="text-[10px] uppercase text-slate-500 border-b border-slate-200"><th class="pb-1 pr-2">Time</th><th class="pb-1 pr-2">Action</th><th class="pb-1 pr-2">Role</th><th class="pb-1 pr-2">Resource</th><th class="pb-1">IP Hash</th></tr></thead><tbody>${logsHtml}</tbody></table></div>
+          </div>`;
+      } catch (err) {
+        body.innerHTML = `<div class="text-rose-600">${escapeHtml(err.message)}</div>`;
+      }
+    }
+    function closeHipaaModal() { document.getElementById("hipaaModal").classList.add("hidden"); }
+
+    // BYO Modal
+    async function openByoModal() {
+      document.getElementById("byoModalError").classList.add("hidden"); document.getElementById("byoKeyInput").value = "";
+      try { state.byo = await apiFetch("/api/byo-key"); } catch (_) {}
+      renderByoModal(); document.getElementById("byoModal").classList.remove("hidden");
+    }
+    function closeByoModal() { document.getElementById("byoKeyInput").value = ""; document.getElementById("byoModal").classList.add("hidden"); }
+    function renderByoModal() {
+      const b = state.byo || { has_key: false, enabled: false, expires_in_hours: 24, backend: "local_memory" };
+      document.getElementById("byoModalBackend").textContent = b.backend === "gcp_secret_manager" ? "GCP Secret Manager" : "server-side RAM (local dev)";
+      document.getElementById("byoExpiryHours").textContent = b.expires_in_hours;
+      document.getElementById("byoStatusLabel").textContent = !b.has_key ? "No personal BYO key saved" : b.enabled ? "Personal BYO Enabled" : "Personal BYO Saved (Disabled)";
+      document.getElementById("byoMaskedHint").textContent = b.has_key ? `Hint: ${b.masked_hint || "saved"}` : "";
+      const sb = document.getElementById("hospitalSharedCoverageBanner");
+      if (b.using_hospital_shared_key && !b.enabled) { sb.textContent = `Covered by hospital shared BYO key (${b.hospital_shared_hint || "active"}).`; sb.classList.remove("hidden"); } else sb.classList.add("hidden");
+      document.getElementById("byoToggleBtn").classList.toggle("hidden", !b.has_key);
+      document.getElementById("byoDeleteBtn").classList.toggle("hidden", !b.has_key);
+      if (b.has_key) document.getElementById("byoToggleBtn").textContent = b.enabled ? "Disable BYO" : "Enable BYO";
+      const sc = document.getElementById("hospitalShareCard"), sbtn = document.getElementById("hospitalShareToggleBtn");
+      if (state.user?.role === "hospital_admin" && b.enabled) {
+        sc.classList.remove("hidden"); sbtn.textContent = b.shared_with_hospital ? "Sharing: ON" : "Sharing: OFF";
+        sbtn.className = `px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 border ${b.shared_with_hospital ? "bg-emerald-600 text-white border-emerald-600" : "bg-white text-slate-700 border-slate-300"}`;
+      } else sc.classList.add("hidden");
+      renderHeaderBadges();
+    }
+    async function saveByoKey(e) {
+      e.preventDefault(); const inp = document.getElementById("byoKeyInput"), val = inp.value.trim(); inp.value = "";
+      try { state.byo = await apiFetch("/api/byo-key", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ api_key: val }) }); renderByoModal(); }
+      catch (err) { const el = document.getElementById("byoModalError"); el.textContent = err.message; el.classList.remove("hidden"); }
+    }
+    async function toggleByoKey() { state.byo = await apiFetch("/api/byo-key/toggle", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: !state.byo?.enabled }) }); renderByoModal(); }
+    async function toggleHospitalShare() { state.byo = await apiFetch("/api/hospital/byo-sharing", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ shared_with_clinicians: !state.byo?.shared_with_hospital }) }); renderByoModal(); }
+    async function deleteByoKey() { if (!confirm("Permanently delete your BYO Gemini API key?")) return; state.byo = await apiFetch("/api/byo-key", { method: "DELETE" }); renderByoModal(); }
+
+    bootstrap();
+  </script>
+</body>
+</html>
