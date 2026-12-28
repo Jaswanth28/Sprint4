@@ -11,3 +11,4 @@ data/
 *.db-wal
 .pytest_cache/
 .DS_Store
+google-cloud-sdk/
