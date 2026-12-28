@@ -981,6 +981,62 @@ def test_hipaa_headers_audit_trail_rbac_and_idle_session_timeout(tmp_path):
     assert "inactivity" in expired.json()["message"].lower()
 
 
+def test_reminders_scoping_guardian_backfill_and_spa_routes(tmp_path):
+    app, _, _, _ = make_test_env(tmp_path)
+    doc = TestClient(app)
+    patient = TestClient(app)
+
+    # SPA routes return 200 HTML
+    for route in ("/", "/overview", "/care-plan", "/checkin", "/ai-tools", "/reminders", "/alerts", "/patients", "/hospital"):
+        resp = patient.get(route)
+        assert resp.status_code == 200, route
+        assert "text/html" in resp.headers.get("content-type", "")
+
+    login(doc, "dr.sharma@clinic.demo")
+    login(patient, "sam.patient@demo.local")
+
+    # Publish v1 without a guardian -> only PATIENT reminders exist
+    _, pub1 = draft_and_publish(doc, "usr_patient_sam", SAMPLE_DISCHARGE_NOTES[0]["note"])
+    assert pub1.status_code == 200
+    rems_v1 = patient.get("/api/patient/dashboard").json()["reminders"]
+    assert len(rems_v1) > 0 and all(r["recipient_type"] == "PATIENT" for r in rems_v1)
+
+    # Publish v2 -> v1 reminders cancelled and excluded from active dashboard reminders
+    _, pub2 = draft_and_publish(doc, "usr_patient_sam", SAMPLE_DISCHARGE_NOTES[1]["note"])
+    assert pub2.status_code == 200
+    v2_id = pub2.json()["care_plan"]["id"]
+    rems_v2 = patient.get("/api/patient/dashboard").json()["reminders"]
+    assert all(r["care_plan_id"] == v2_id for r in rems_v2)
+
+    # Patient adds a guardian AFTER v2 is published -> GUARDIAN reminders auto-created on v2
+    sp = patient.patch(
+        "/api/patient/safety-profile",
+        json={
+            "allergies": [],
+            "home_medications": [],
+            "chronic_conditions": [],
+            "guardian_name": "Aarav Khan",
+            "guardian_relationship": "Brother",
+            "guardian_contact": "aarav@demo.local",
+        },
+    )
+    assert sp.status_code == 200
+    after_guard = patient.get("/api/patient/dashboard").json()["reminders"]
+    guardian_rems = [r for r in after_guard if r["recipient_type"] == "GUARDIAN"]
+    assert len(guardian_rems) == 5
+    assert all(r["care_plan_id"] == v2_id for r in guardian_rems)
+
+    # Doctor sends one guardian reminder -> appears FIRST at top of patient's reminders list
+    g_rem = guardian_rems[0]
+    sent = doc.post(f"/api/clinician/patients/usr_patient_sam/reminders/{g_rem['id']}/send")
+    assert sent.status_code == 200 and sent.json()["reminder"]["status"] == "SENT"
+
+    pat_after_send = patient.get("/api/patient/dashboard").json()["reminders"]
+    assert pat_after_send[0]["id"] == g_rem["id"]
+    assert pat_after_send[0]["status"] == "SENT"
+    assert pat_after_send[0]["sent_at"] is not None
+
+
 def test_qr_svg_generation():
     svg = render_qr_svg("https://post-discharge-care.run.app/?invite=PAT-DEMO01")
     assert svg.startswith("<svg") and svg.endswith("</svg>") and "<path " in svg

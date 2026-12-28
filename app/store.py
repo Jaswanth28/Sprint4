@@ -934,73 +934,56 @@ class Store:
                 (json.dumps(updated_profile), patient_id),
             )
             self._conn.commit()
-            self.sync_guardian_reminders_for_active_plan(patient_id)
+            self._ensure_guardian_reminders_for_active_plan(patient_id)
             return self.get_user_by_id(patient_id)
 
-    def sync_guardian_reminders_for_active_plan(self, patient_id: str) -> None:
-        """Create or update GUARDIAN reminders on the active published care plan."""
+    def _ensure_guardian_reminders_for_active_plan(self, patient_id: str) -> None:
         with self._lock:
             patient = self.get_user_by_id(patient_id)
-            if not patient:
+            if not patient or (patient.get("episode_status") or "MONITORING") == "DISCHARGED":
                 return
             sp = self.get_safety_profile(patient)
-            guardian_name = sp.get("guardian_name")
-            guardian_rel = sp.get("guardian_relationship") or "Guardian"
-            guardian_contact = sp.get("guardian_contact")
-            if not (guardian_name or guardian_contact):
+            if not (sp.get("guardian_name") or sp.get("guardian_contact")):
                 return
             plan = self.get_latest_published_care_plan(patient_id)
             if not plan:
                 return
-            g_label = f"{guardian_name or 'Guardian'} ({guardian_rel})"
-            if guardian_contact:
-                g_label += f" · {guardian_contact}"
-            # Update label on any existing SCHEDULED guardian reminders for this plan
-            self._conn.execute(
-                """
-                UPDATE reminders
-                SET recipient_label = ?
-                WHERE patient_id = ? AND care_plan_id = ?
-                  AND recipient_type = 'GUARDIAN' AND status = 'SCHEDULED'
-                """,
-                (g_label, patient_id, plan["id"]),
-            )
-            existing_days = {
-                int(r["day_number"])
-                for r in self._conn.execute(
-                    """
-                    SELECT day_number FROM reminders
-                    WHERE patient_id = ? AND care_plan_id = ?
-                      AND recipient_type = 'GUARDIAN'
-                    """,
-                    (patient_id, plan["id"]),
-                ).fetchall()
-            }
+            existing = self.list_reminders_for_patient(patient_id, care_plan_id=plan["id"])
+            if any(r.get("recipient_type") == "GUARDIAN" for r in existing):
+                return
             milestones = self.list_milestones(plan["id"])
-            diagnosis_plain = (plan.get("structured") or {}).get(
-                "diagnosis_plain", "Recovery Care"
-            )
+            if not milestones:
+                return
             now = utc_now_iso()
-            for m in milestones:
-                day = int(m["day_number"])
-                if day in existing_days:
+            generated = build_reminders_for_milestones(
+                patient_id=patient_id,
+                care_plan_id=plan["id"],
+                milestones=milestones,
+                safety_profile=sp,
+                diagnosis_plain=(plan.get("structured") or {}).get("diagnosis_plain", "Recovery Care"),
+                now=now,
+            )
+            for rem in generated:
+                if rem.get("recipient_type") != "GUARDIAN":
                     continue
                 self._conn.execute(
                     """
                     INSERT INTO reminders (
                         id, patient_id, care_plan_id, day_number, recipient_type,
                         recipient_label, title, message, status, sent_at, created_at
-                    ) VALUES (?, ?, ?, ?, 'GUARDIAN', ?, ?, ?, 'SCHEDULED', NULL, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
                     """,
                     (
-                        new_id("rem"),
-                        patient_id,
-                        plan["id"],
-                        day,
-                        g_label,
-                        f"Guardian Reminder · Day {day}: {m['title']}",
-                        f"Please help check in on Day {day} ({diagnosis_plain}) and confirm medications and warning signs.",
-                        now,
+                        rem["id"],
+                        rem["patient_id"],
+                        rem["care_plan_id"],
+                        rem["day_number"],
+                        rem["recipient_type"],
+                        rem["recipient_label"],
+                        rem["title"],
+                        rem["message"],
+                        rem["status"],
+                        rem["created_at"],
                     ),
                 )
             self._conn.commit()
@@ -1718,20 +1701,36 @@ class Store:
             self._conn.commit()
             return self.get_care_plan_by_id(plan_id)  # type: ignore[return-value]
 
-    def list_reminders_for_patient(self, patient_id: str) -> list[dict[str, Any]]:
+    def list_reminders_for_patient(
+        self, patient_id: str, *, care_plan_id: str | None = None
+    ) -> list[dict[str, Any]]:
         with self._lock:
-            rows = self._conn.execute(
-                """
-                SELECT * FROM reminders
-                WHERE patient_id = ?
-                ORDER BY
-                    CASE status WHEN 'SENT' THEN 0 WHEN 'SCHEDULED' THEN 1 ELSE 2 END ASC,
-                    CASE WHEN status = 'SENT' THEN sent_at ELSE '' END DESC,
-                    day_number ASC,
-                    recipient_type ASC
-                """,
-                (patient_id,),
-            ).fetchall()
+            if care_plan_id:
+                rows = self._conn.execute(
+                    """
+                    SELECT * FROM reminders
+                    WHERE patient_id = ? AND care_plan_id = ?
+                    ORDER BY
+                        CASE status WHEN 'SENT' THEN 0 WHEN 'SCHEDULED' THEN 1 ELSE 2 END ASC,
+                        CASE WHEN status = 'SENT' THEN COALESCE(sent_at, '') ELSE '' END DESC,
+                        day_number ASC,
+                        recipient_type ASC
+                    """,
+                    (patient_id, care_plan_id),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    """
+                    SELECT * FROM reminders
+                    WHERE patient_id = ?
+                    ORDER BY
+                        CASE status WHEN 'SENT' THEN 0 WHEN 'SCHEDULED' THEN 1 ELSE 2 END ASC,
+                        CASE WHEN status = 'SENT' THEN COALESCE(sent_at, '') ELSE '' END DESC,
+                        day_number ASC,
+                        recipient_type ASC
+                    """,
+                    (patient_id,),
+                ).fetchall()
             return [dict(r) for r in rows]
 
     def mark_reminder_sent(self, reminder_id: str, patient_id: str) -> dict[str, Any] | None:

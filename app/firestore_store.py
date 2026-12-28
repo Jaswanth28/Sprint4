@@ -220,63 +220,36 @@ class FirestoreStore:
             }
         )
         self._col("users").document(patient_id).update({"safety_profile": updated})
-        self.sync_guardian_reminders_for_active_plan(patient_id)
+        self._ensure_guardian_reminders_for_active_plan(patient_id)
         return self.get_user_by_id(patient_id)
 
-    def sync_guardian_reminders_for_active_plan(self, patient_id: str) -> None:
+    def _ensure_guardian_reminders_for_active_plan(self, patient_id: str) -> None:
         patient = self.get_user_by_id(patient_id)
-        if not patient:
+        if not patient or (patient.get("episode_status") or "MONITORING") == "DISCHARGED":
             return
         sp = self.get_safety_profile(patient)
-        guardian_name = sp.get("guardian_name")
-        guardian_rel = sp.get("guardian_relationship") or "Guardian"
-        guardian_contact = sp.get("guardian_contact")
-        if not (guardian_name or guardian_contact):
+        if not (sp.get("guardian_name") or sp.get("guardian_contact")):
             return
         plan = self.get_latest_published_care_plan(patient_id)
         if not plan:
             return
-        g_label = f"{guardian_name or 'Guardian'} ({guardian_rel})"
-        if guardian_contact:
-            g_label += f" · {guardian_contact}"
-        existing_rems = [
-            d
-            for d in (
-                _snap_to_dict(s)
-                for s in self._col("reminders").where("patient_id", "==", patient_id).stream()
-            )
-            if d and d.get("care_plan_id") == plan["id"] and d.get("recipient_type") == "GUARDIAN"
-        ]
-        existing_days: set[int] = set()
-        for r in existing_rems:
-            existing_days.add(int(r.get("day_number", 0)))
-            if r.get("status") == "SCHEDULED":
-                self._col("reminders").document(r["id"]).update({"recipient_label": g_label})
+        existing = self.list_reminders_for_patient(patient_id, care_plan_id=plan["id"])
+        if any(r.get("recipient_type") == "GUARDIAN" for r in existing):
+            return
         milestones = self.list_milestones(plan["id"])
-        diagnosis_plain = (plan.get("structured") or {}).get(
-            "diagnosis_plain", "Recovery Care"
-        )
+        if not milestones:
+            return
         now = utc_now_iso()
-        for m in milestones:
-            day = int(m["day_number"])
-            if day in existing_days:
-                continue
-            rem_id = new_id("rem")
-            self._col("reminders").document(rem_id).set(
-                {
-                    "id": rem_id,
-                    "patient_id": patient_id,
-                    "care_plan_id": plan["id"],
-                    "day_number": day,
-                    "recipient_type": "GUARDIAN",
-                    "recipient_label": g_label,
-                    "title": f"Guardian Reminder · Day {day}: {m['title']}",
-                    "message": f"Please help check in on Day {day} ({diagnosis_plain}) and confirm medications and warning signs.",
-                    "status": "SCHEDULED",
-                    "sent_at": None,
-                    "created_at": now,
-                }
-            )
+        for rem in build_reminders_for_milestones(
+            patient_id=patient_id,
+            care_plan_id=plan["id"],
+            milestones=milestones,
+            safety_profile=sp,
+            diagnosis_plain=(plan.get("structured") or {}).get("diagnosis_plain", "Recovery Care"),
+            now=now,
+        ):
+            if rem.get("recipient_type") == "GUARDIAN":
+                self._col("reminders").document(rem["id"]).set(rem)
 
     def complete_and_discharge_patient(
         self,
@@ -723,7 +696,9 @@ class FirestoreStore:
             )
         return self.get_care_plan_by_id(plan_id)  # type: ignore[return-value]
 
-    def list_reminders_for_patient(self, patient_id: str) -> list[dict[str, Any]]:
+    def list_reminders_for_patient(
+        self, patient_id: str, *, care_plan_id: str | None = None
+    ) -> list[dict[str, Any]]:
         status_ord = {"SENT": 0, "SCHEDULED": 1, "CANCELLED": 2}
         rems = [
             d
@@ -731,20 +706,26 @@ class FirestoreStore:
                 _snap_to_dict(s)
                 for s in self._col("reminders").where("patient_id", "==", patient_id).stream()
             )
-            if d
+            if d and (not care_plan_id or d.get("care_plan_id") == care_plan_id)
         ]
-        rems.sort(
-            key=lambda r: (
-                status_ord.get(r.get("status", "SCHEDULED"), 9),
-                -(
-                    datetime.fromisoformat(str(r["sent_at"]).replace("Z", "+00:00")).timestamp()
-                    if r.get("status") == "SENT" and r.get("sent_at")
-                    else 0.0
-                ),
+
+        def _sort_key(r: dict[str, Any]) -> tuple[int, float, int, str]:
+            st = r.get("status", "SCHEDULED")
+            sent_desc = 0.0
+            if st == "SENT" and r.get("sent_at"):
+                try:
+                    dt = datetime.fromisoformat(str(r["sent_at"]).replace("Z", "+00:00"))
+                    sent_desc = -dt.timestamp()
+                except Exception:
+                    sent_desc = 0.0
+            return (
+                status_ord.get(st, 9),
+                sent_desc,
                 int(r.get("day_number", 0)),
                 r.get("recipient_type", ""),
             )
-        )
+
+        rems.sort(key=_sort_key)
         return rems
 
     def mark_reminder_sent(self, reminder_id: str, patient_id: str) -> dict[str, Any] | None:

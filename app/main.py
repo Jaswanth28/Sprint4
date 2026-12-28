@@ -349,15 +349,15 @@ def create_app(
         return {"status": "ok"}
 
     @app.get("/")
+    @app.get("/overview")
+    @app.get("/care-plan")
+    @app.get("/checkin")
+    @app.get("/ai-tools")
+    @app.get("/reminders")
+    @app.get("/alerts")
+    @app.get("/patients")
+    @app.get("/hospital")
     def index():
-        return FileResponse(STATIC_DIR / "index.html")
-
-    @app.get("/auth")
-    @app.get("/patient")
-    @app.get("/patient/{subpath:path}")
-    @app.get("/clinician")
-    @app.get("/clinician/{subpath:path}")
-    def spa_fallback(subpath: str = ""):
         return FileResponse(STATIC_DIR / "index.html")
 
     @app.get("/api/config/public")
@@ -970,7 +970,11 @@ def create_app(
         milestones = db.list_milestones(published_plan["id"]) if published_plan else []
         checkins = db.list_checkins_for_patient(patient_id)
         alerts = db.list_alerts_for_patient(patient_id)
-        reminders = db.list_reminders_for_patient(patient_id)
+        reminders = (
+            db.list_reminders_for_patient(patient_id, care_plan_id=published_plan["id"])
+            if published_plan
+            else []
+        )
         pending_labs = db.list_pending_labs_for_patient(patient_id)
         med_safety_checks = db.list_med_safety_checks_for_patient(patient_id)
         return {
@@ -1428,7 +1432,11 @@ def create_app(
         stabilized_followup_alert = next(
             (a for a in alerts if a["status"] == "STABILIZED_FOLLOWUP"), None
         )
-        reminders = db.list_reminders_for_patient(user["id"])
+        reminders = (
+            db.list_reminders_for_patient(user["id"], care_plan_id=plan["id"])
+            if plan
+            else []
+        )
         pending_labs = db.list_pending_labs_for_patient(user["id"])
         chat_messages = db.list_chat_messages_for_patient(user["id"])
         med_safety_checks = db.list_med_safety_checks_for_patient(user["id"])
