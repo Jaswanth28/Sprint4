@@ -2460,7 +2460,15 @@
       const s = plan.structured || {};
       const warnings = s.safety_warnings || [];
       const hasCritical = warnings.some((w) => String(w.severity || "").toUpperCase() === "CRITICAL");
-      state.reviewCtx = { patientId, planId: plan.id, safetyWarnings: warnings, hasCritical };
+      state.reviewCtx = {
+        patientId,
+        planId: plan.id,
+        safetyWarnings: warnings,
+        hasCritical,
+        avoidOtcAndFood: Array.isArray(s.avoid_otc_and_food) ? s.avoid_otc_and_food : [],
+        pendingLabs: Array.isArray(s.pending_labs) ? s.pending_labs : [],
+        teachBackQuestions: Array.isArray(s.teach_back_questions) ? s.teach_back_questions : [],
+      };
       document.getElementById("reviewVersionLabel").textContent = `Version v${plan.version_number || 1}`;
       document.getElementById("reviewPatientSubtitle").textContent = patientName ? `Patient: ${patientName}` : "Review safety alerts & medications before publishing.";
       document.getElementById("revDiagnosis").value = s.diagnosis_plain || "";
@@ -2475,17 +2483,26 @@
       document.getElementById("reviewError").classList.add("hidden");
 
       const wBox = document.getElementById("revSafetyWarningsBox");
+      const summaryParts = [];
       if (!warnings.length) {
-        wBox.innerHTML = `<div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-semibold">Safety Check: No allergy conflicts or drug interactions flagged against the patient's profile.</div>`;
+        summaryParts.push(`<div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-semibold">Safety Check: No allergy conflicts or drug interactions flagged against the patient's profile.</div>`);
       } else {
-        wBox.innerHTML = warnings.map((w) => {
+        warnings.forEach((w) => {
           const crit = String(w.severity).toUpperCase() === "CRITICAL";
-          return `<div class="p-3 rounded-xl border text-xs ${crit ? "bg-rose-50 border-rose-300 text-rose-900" : "bg-amber-50 border-amber-200 text-amber-900"}">
+          summaryParts.push(`<div class="p-3 rounded-xl border text-xs ${crit ? "bg-rose-50 border-rose-300 text-rose-900" : "bg-amber-50 border-amber-200 text-amber-900"}">
             <div class="font-bold">${escapeHtml(w.severity)} · ${escapeHtml(w.category)} — ${escapeHtml(w.title)}</div>
             <div class="mt-0.5">${escapeHtml(w.detail)}</div>
-            <div class="mt-1 font-semibold">Action: ${escapeHtml(w.recommended_action)}</div></div>`;
-        }).join("");
+            <div class="mt-1 font-semibold">Action: ${escapeHtml(w.recommended_action)}</div></div>`);
+        });
       }
+      if (state.reviewCtx.avoidOtcAndFood.length || state.reviewCtx.pendingLabs.length || state.reviewCtx.teachBackQuestions.length) {
+        summaryParts.push(`<div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-700 flex flex-wrap gap-3">
+          ${state.reviewCtx.avoidOtcAndFood.length ? `<span><strong>OTC/Food Avoidances:</strong> ${state.reviewCtx.avoidOtcAndFood.length}</span>` : ""}
+          ${state.reviewCtx.pendingLabs.length ? `<span><strong>Pending Labs:</strong> ${state.reviewCtx.pendingLabs.length}</span>` : ""}
+          ${state.reviewCtx.teachBackQuestions.length ? `<span><strong>Teach-Back Quiz:</strong> ${state.reviewCtx.teachBackQuestions.length} questions</span>` : ""}
+        </div>`);
+      }
+      wBox.innerHTML = summaryParts.join("");
       document.getElementById("revSafetyAckBox").classList.toggle("hidden", !hasCritical);
 
       const cont = document.getElementById("revMedsContainer"); cont.innerHTML = "";
@@ -2493,13 +2510,21 @@
       if (!(s.medications || []).length) addReviewMedRow();
       document.getElementById("reviewDraftModal").classList.remove("hidden");
     }
-    function addReviewMedRow(m = { name: "", dosage: "", schedule: "", plain_instructions: "" }) {
+    function addReviewMedRow(m = { name: "", dosage: "", schedule: "", plain_instructions: "", reconciliation_action: "CONTINUE", reconciliation_note: "" }) {
+      const action = m.reconciliation_action || "CONTINUE";
       const row = document.createElement("div");
       row.className = "rev-med-row p-2 rounded-lg border border-slate-200 bg-slate-50 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center";
-      row.innerHTML = `<input class="med-name sm:col-span-3 px-2 py-1.5 rounded border bg-white text-xs" placeholder="Med" value="${escapeHtml(m.name)}" />
+      row.innerHTML = `<select class="med-action sm:col-span-2 px-1.5 py-1.5 rounded border bg-white text-[11px] font-semibold">
+          <option value="NEW" ${action === "NEW" ? "selected" : ""}>NEW</option>
+          <option value="CONTINUE" ${action === "CONTINUE" ? "selected" : ""}>CONTINUE</option>
+          <option value="DOSE_CHANGED" ${action === "DOSE_CHANGED" ? "selected" : ""}>DOSE CHANGED</option>
+          <option value="STOP_HOLD" ${action === "STOP_HOLD" ? "selected" : ""}>STOP / HOLD</option>
+        </select>
+        <input class="med-name sm:col-span-2 px-2 py-1.5 rounded border bg-white text-xs" placeholder="Med" value="${escapeHtml(m.name)}" />
         <input class="med-dosage sm:col-span-2 px-2 py-1.5 rounded border bg-white text-xs" placeholder="Dose" value="${escapeHtml(m.dosage)}" />
-        <input class="med-schedule sm:col-span-3 px-2 py-1.5 rounded border bg-white text-xs" placeholder="Schedule" value="${escapeHtml(m.schedule)}" />
+        <input class="med-schedule sm:col-span-2 px-2 py-1.5 rounded border bg-white text-xs" placeholder="Schedule" value="${escapeHtml(m.schedule)}" />
         <input class="med-instr sm:col-span-3 px-2 py-1.5 rounded border bg-white text-xs" placeholder="Instructions" value="${escapeHtml(m.plain_instructions)}" />
+        <input type="hidden" class="med-recon-note" value="${escapeHtml(m.reconciliation_note || "")}" />
         <button type="button" onclick="this.closest('.rev-med-row').remove()" class="sm:col-span-1 text-rose-600 font-bold text-xs">X</button>`;
       document.getElementById("revMedsContainer").appendChild(row);
     }
@@ -2515,8 +2540,12 @@
         errEl.classList.remove("hidden"); return;
       }
       const meds = Array.from(document.querySelectorAll(".rev-med-row")).map((r) => ({
-        name: r.querySelector(".med-name").value.trim(), dosage: r.querySelector(".med-dosage").value.trim(),
-        schedule: r.querySelector(".med-schedule").value.trim(), plain_instructions: r.querySelector(".med-instr").value.trim(),
+        name: r.querySelector(".med-name").value.trim(),
+        dosage: r.querySelector(".med-dosage").value.trim(),
+        schedule: r.querySelector(".med-schedule").value.trim(),
+        plain_instructions: r.querySelector(".med-instr").value.trim(),
+        reconciliation_action: r.querySelector(".med-action")?.value || "CONTINUE",
+        reconciliation_note: r.querySelector(".med-recon-note")?.value || "",
       })).filter((m) => m.name);
       try {
         await apiFetch(`/api/clinician/patients/${state.reviewCtx.patientId}/care-plans/${state.reviewCtx.planId}/approve`, {
@@ -2532,6 +2561,9 @@
               diet_and_activity: splitLines("revDietActivity"), red_flag_symptoms: splitLines("revRedFlags"),
               follow_up_notes: document.getElementById("revFollowUp").value.trim(),
               safety_warnings: state.reviewCtx.safetyWarnings,
+              avoid_otc_and_food: state.reviewCtx.avoidOtcAndFood || [],
+              pending_labs: state.reviewCtx.pendingLabs || [],
+              teach_back_questions: state.reviewCtx.teachBackQuestions || [],
             },
           }),
         });
@@ -2543,6 +2575,9 @@
 
     // Monitor, Reminders & Complete Discharge Modal
     async function openMonitorModal(pid) {
+      document.getElementById("monitorPatientTitle").textContent = "Loading…";
+      document.getElementById("monitorPatientMeta").textContent = "Fetching latest patient record…";
+      document.getElementById("monitorModalBody").innerHTML = `<div class="py-8 text-center text-xs text-slate-500">Loading patient timeline, reminders &amp; labs…</div>`;
       document.getElementById("monitorPatientModal").classList.remove("hidden");
       const d = await apiFetch(`/api/clinician/patients/${pid}`);
       const p = d.patient, sp = p.safety_profile || {};
@@ -2768,6 +2803,24 @@
       }
     }
     function closeHipaaModal() { document.getElementById("hipaaModal").classList.add("hidden"); }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      [
+        "emergencyCardModal",
+        "handoffModal",
+        "hipaaModal",
+        "monitorPatientModal",
+        "reviewDraftModal",
+        "docDischargeModal",
+        "byoModal",
+        "safetyProfileModal",
+        "addPatientModal",
+      ].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el && !el.classList.contains("hidden")) el.classList.add("hidden");
+      });
+    });
 
     // BYO Modal
     async function openByoModal() {
