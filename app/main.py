@@ -82,7 +82,7 @@ def create_app(
 
     app = FastAPI(
         title="Continuous Post-Discharge Care",
-        description="AI post-discharge recovery companion prototype powered by Gemini 3.5 Flash-Lite.",
+        description="AI post-discharge recovery companion powered by Gemini.",
         version="1.0.0",
     )
 
@@ -1352,7 +1352,7 @@ def create_app(
         ),
     ) -> dict[str, Any]:
         return {
-            "scope_label": "HIPAA Technical Safeguards (Prototype)",
+            "scope_label": "HIPAA Technical Safeguards",
             "active_safeguards": [
                 {
                     "id": "no_cache_headers",

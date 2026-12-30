@@ -24,7 +24,7 @@ class CreditsExhaustedError(RuntimeError):
         self.reason = reason
         self.admin_contact = admin_contact
         message = (
-            f"Sorry, you have run out of demo credits ({reason}). "
+            f"Sorry, you have run out of credits ({reason}). "
             f"Please reach out to the admin ({admin_contact}) or add your own "
             "Gemini API key in BYO Settings to continue."
         )
@@ -101,11 +101,11 @@ class QuotaGuard:
             )
         if ip_used >= self.settings.per_ip_total_limit:
             raise CreditsExhaustedError(
-                "network demo quota reached", self.settings.admin_contact
+                "network quota reached", self.settings.admin_contact
             )
         if global_used >= self.settings.global_total_limit:
             raise CreditsExhaustedError(
-                "prototype global credit cap reached", self.settings.admin_contact
+                "global credit cap reached", self.settings.admin_contact
             )
 
         return QuotaAdmission(

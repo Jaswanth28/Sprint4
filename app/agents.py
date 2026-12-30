@@ -269,7 +269,7 @@ def _normalize_gemini_exception(
                 suggest_byo=True,
             )
         return GeminiUpstreamError(
-            "The demo Gemini API quota is temporarily exhausted. Please try again later or add your own Gemini API key in BYO Settings.",
+            "The shared Gemini API quota is temporarily exhausted. Please try again later or add your own Gemini API key in BYO Settings.",
             status_code=402,
             suggest_byo=True,
         )
